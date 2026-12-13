@@ -87,7 +87,8 @@ input, select, textarea {
 .home label { display: block; margin: 16px 0 4px; font-weight: 600; }
 .home .row { margin-top: 24px; }
 .recent { margin-top: 24px; }
-.recent a { display: block; padding: 4px 0; color: var(--accent-text); }
+.recentrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; }
+.recent a { color: var(--accent-text); }
 
 /* Board header */
 .topbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
@@ -154,7 +155,7 @@ input, select, textarea {
 .gauge svg { display: block; width: 100%; height: auto; }
 .gauge text { font-size: 22px; }
 .slice { stroke: var(--panel); stroke-width: 2; opacity: .55; }
-.s1 { fill: #2b5cd1; } .s2 { fill: #7fd2cd; } .s3 { fill: #abf459; } .s4 { fill: #ffc45c; } .s5 { fill: #ee0e4a; }
+.s1 { fill: #2b5cd1; } .s2 { fill: #7fd2cd; } .s3 { fill: #9cbb45; } .s4 { fill: #ffc45c; } .s5 { fill: #ee0e4a; }
 /* on the dark panel a translucent slice looks dull: full strength there */
 :root[data-theme="dark"] .slice { opacity: 1; }
 /* keeps your own name visible on the lime slice */

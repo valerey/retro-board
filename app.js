@@ -103,7 +103,7 @@ const COLUMN_HELP = {
   "Longed for": "What you wish we had."
 };
 
-const DEFAULT_VOTES = 3, DEFAULT_MINUTES = 5;
+const DEFAULT_VOTES = 3, DEFAULT_MINUTES = 7, DEFAULT_TEMPLATE = "wwi";
 const $app = document.getElementById("app");
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => (
@@ -305,8 +305,51 @@ function rememberBoard(id, name) {
   try {
     const list = recentBoards().filter((b) => b.id !== id);
     list.unshift({ id, name });
-    localStorage.setItem("retro.recent", JSON.stringify(list.slice(0, 8)));
+    localStorage.setItem("retro.recent", JSON.stringify(list.slice(0, 30)));
   } catch (_) { /* storage unavailable */ }
+}
+
+const boardKey = (path) => {
+  const [kind, id] = path.split("/");
+  return kind === "p" ? savedKey(id) : id;
+};
+const recentPath = (b) => (b.id.includes("/") ? b.id : `b/${b.id}`);
+function dropRecent(ids) {
+  try { localStorage.setItem("retro.recent", JSON.stringify(recentBoards().filter((b) => !ids.includes(b.id)))); } catch (_) { /* storage unavailable */ }
+  $app.querySelectorAll(".recentrow").forEach((row) => { if (ids.includes(row.dataset.id)) row.remove(); });
+  const box = $app.querySelector(".recent");
+  if (box && !box.querySelector(".recentrow")) box.remove();
+}
+
+// Drop from the recent list the boards that no longer exist, and offer "Delete" next to those
+// created on this device. An entry that cannot be checked (no saved key, or offline) stays.
+async function checkRecent() {
+  const gone = [];
+  await Promise.all(recentBoards().map(async (b) => {
+    const key = boardKey(recentPath(b));
+    if (!key) return;
+    let meta;
+    try {
+      meta = await get(ref(db, `boards/${key}/meta`));
+    } catch (_) { return; }
+    if (!meta.exists()) { gone.push(b.id); return; }
+    if (meta.val()?.facilitator !== uid) return;
+    const row = [...$app.querySelectorAll(".recentrow")].find((r) => r.dataset.id === b.id);
+    if (!row || row.querySelector("button")) return;
+    row.insertAdjacentHTML("beforeend", `<button type="button" class="danger">Delete</button>`);
+    row.querySelector("button").addEventListener("click", async () => {
+      if (!confirm(`Delete "${b.name}" for everyone?`)) return;
+      try {
+        await remove(ref(db, `boards/${key}`));
+      } catch (err) {
+        notify(`Could not delete the board: ${err.message}`);
+        return;
+      }
+      await remove(ref(db, `index/${key}`)).catch(() => {});
+      dropRecent([b.id]);
+    });
+  }));
+  if (gone.length) dropRecent(gone);
 }
 
 function renderHome() {
@@ -319,7 +362,7 @@ function renderHome() {
         <input id="name" maxlength="80" placeholder="Sprint 42 retro" required>
         <label for="tpl">Format</label>
         <select id="tpl">
-          ${Object.entries(TEMPLATES).map(([k, t]) => `<option value="${k}">${esc(t.label)}</option>`).join("")}
+          ${Object.entries(TEMPLATES).map(([k, t]) => `<option value="${k}" ${k === DEFAULT_TEMPLATE ? "selected" : ""}>${esc(t.label)}</option>`).join("")}
         </select>
         <label for="minutes">Writing time (minutes)</label>
         <input id="minutes" type="number" min="1" max="60" value="${DEFAULT_MINUTES}" required>
@@ -332,9 +375,10 @@ function renderHome() {
         <div class="row"><button type="submit" class="accent">Create board</button></div>
       </form>
       ${recent.length ? `<div class="recent"><b>Recent on this device</b>
-        ${recent.map((b) => `<a href="#/${esc(b.id.includes("/") ? b.id : `b/${b.id}`)}">${esc(b.name)}</a>`).join("")}</div>` : ""}
+        ${recent.map((b) => `<div class="recentrow" data-id="${esc(b.id)}"><a href="#/${esc(recentPath(b))}">${esc(b.name)}</a></div>`).join("")}</div>` : ""}
       <p class="note">Boards are deleted automatically after ${RETENTION_DAYS} days.</p>
     </div>`;
+  checkRecent();
   $app.querySelector("#create").addEventListener("submit", async (e) => {
     e.preventDefault();
     const name = $app.querySelector("#name").value.trim();

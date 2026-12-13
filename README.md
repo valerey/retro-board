@@ -11,7 +11,7 @@ Bacheca di retrospettiva in HTML + JavaScript puri (nessuna build), con Firebase
 - Alla creazione il facilitatore sceglie i minuti per scrivere e i voti a testa; il timer parte quando lo avvia lui e alla scadenza non cambia fase da solo
 - Il facilitatore può dare un nome a un gruppo mentre si raggruppa e cambiarlo durante la discussione
 - Ogni action item appartiene al topic in cui è scritto; a fine discussione il recap li mostra tutti, divisi per topic; il facilitatore può scaricarlo in Markdown (azioni, gruppi, voti, carte con nome)
-- Le bacheche si cancellano da sole dopo 3 giorni (o subito, con "Delete board")
+- Le bacheche si cancellano da sole dopo 3 giorni (o subito, con "Delete board") e spariscono dalle recenti
 - Tema chiaro e scuro: segue il sistema, con un pulsante per cambiarlo
 - Password facoltativa per bacheca: chi entra ha bisogno di link e password
 - Durante la scrittura ogni colonna ha una breve spiegazione di cosa metterci
