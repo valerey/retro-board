@@ -15,8 +15,8 @@ const TEMPLATES = {
 const PHASES = [
   { key: "write",   label: "1. Write",   help: "Write your cards. Other people's cards stay hidden until the facilitator moves on." },
   { key: "group",   label: "2. Group",   help: "Drag a card onto another one to group similar topics. Drag a card out to a column background to ungroup." },
-  { key: "vote",    label: "3. Vote",    help: "You have 3 votes. Click Vote on the cards that matter most to you (click again to remove)." },
-  { key: "discuss", label: "4. Discuss", help: "Topics are sorted by votes. Discuss from the top and write down action items." }
+  { key: "vote",    label: "3. Vote",    help: "You have 3 votes. Vote for the groups that matter most to you (click again to remove)." },
+  { key: "discuss", label: "4. Discuss", help: "One topic at a time, most voted first. The facilitator moves to the next one. Write down action items." }
 ];
 
 const MAX_VOTES = 3;
@@ -182,16 +182,14 @@ function renderBoard() {
   const cards = Object.entries(state.cards || {}).map(([id, c]) => ({ id, ...c }));
   const byId = new Map(cards.map((c) => [c.id, c]));
   const votes = state.votes || {};
-  const voteCount = (id) => Object.keys(votes[id] || {}).length;
-  const myVote = (id) => !!(votes[id] && votes[id][uid]);
-  const used = cards.filter((c) => myVote(c.id)).length;
-
   // grouping only applies from the group phase onwards
   const grouped = phase.key !== "write";
   const rootOf = (c) => (grouped && c.group && byId.has(c.group) && !byId.get(c.group).group) ? c.group : null;
   const roots = cards.filter((c) => !rootOf(c));
   const childrenOf = (rid) => cards.filter((c) => rootOf(c) === rid);
-  const groupTotal = (r) => voteCount(r.id) + childrenOf(r.id).reduce((s, c) => s + voteCount(c.id), 0);
+  // one vote per person per group; the union also keeps votes cast before a regroup
+  const voters = (r) => new Set([r, ...childrenOf(r.id)].flatMap((c) => Object.keys(votes[c.id] || {})));
+  const used = roots.filter((r) => voters(r).has(uid)).length;
 
   const cardHtml = (c) => {
     const mine = c.uid === uid;
@@ -205,13 +203,6 @@ function renderBoard() {
       right = `<button class="ghost small" data-act="del-card" data-id="${c.id}">Delete</button>`;
     } else if (phase.key === "group" && (mine || isFac) && c.group) {
       right = `<button class="ghost small" data-act="ungroup" data-id="${c.id}">Ungroup</button>`;
-    } else if (phase.key === "vote") {
-      const on = myVote(c.id);
-      right = `<button class="votebtn small ${on ? "on" : ""}" data-act="vote" data-id="${c.id}"
-        ${!on && used >= MAX_VOTES ? "disabled" : ""}>${on ? "Voted ✓" : "Vote"}</button>`;
-    } else if (phase.key === "discuss") {
-      const n = voteCount(c.id);
-      right = n ? `<span class="total">${n} ▲</span>` : "";
     }
     const meta = (right || phase.key !== "write") ? `<div class="meta">${who}${right}</div>` : "";
     const drag = phase.key === "group" ? ` draggable="true"` : "";
@@ -219,14 +210,13 @@ function renderBoard() {
   };
 
   const colHtml = (name) => {
-    let list = roots.filter((c) => c.col === name);
-    if (phase.key === "discuss") list.sort((a, b) => groupTotal(b) - groupTotal(a));
-    else list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    const list = roots.filter((c) => c.col === name).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
     const body = list.map((r) => {
       const kids = childrenOf(r.id);
-      const total = groupTotal(r);
-      const head = kids.length && phase.key === "discuss" ? `<div class="meta"><b>Group total</b><span class="total">${total} ▲</span></div>` : "";
-      return `<div class="group ${kids.length ? "multi" : ""}">${head}<div class="stack">${cardHtml(r)}${kids.map(cardHtml).join("")}</div></div>`;
+      const on = voters(r).has(uid);
+      const vote = phase.key === "vote" ? `<button class="votebtn small groupvote ${on ? "on" : ""}" data-act="vote" data-id="${r.id}"
+        ${!on && used >= MAX_VOTES ? "disabled" : ""}>${on ? "Voted ✓" : "Vote"}</button>` : "";
+      return `<div class="group ${kids.length ? "multi" : ""}"><div class="stack">${cardHtml(r)}${kids.map(cardHtml).join("")}</div>${vote}</div>`;
     }).join("");
     const form = phase.key === "write" ? `
       <form data-col="${esc(name)}" class="addcard">
@@ -234,6 +224,20 @@ function renderBoard() {
         <button type="submit">Add</button>
       </form>` : "";
     return `<section class="col" data-col="${esc(name)}"><h3>${esc(name)}</h3>${form}${body}</section>`;
+  };
+
+  // discussion shows one group at a time instead of the board
+  const topicHtml = () => {
+    const topics = [...roots].sort((a, b) => voters(b).size - voters(a).size || (a.createdAt || 0) - (b.createdAt || 0));
+    if (!topics.length) return `<p class="note">No cards to discuss.</p>`;
+    const t = Math.min(Math.max(0, m.topic || 0), topics.length - 1);
+    const items = [topics[t], ...childrenOf(topics[t].id)].map((c) => `<div class="card">${esc(c.text)}<div class="meta"><span class="author">${esc(c.author || "Anonymous")}</span><span class="author">${esc(c.col)}</span></div></div>`);
+    const nav = isFac ? `<div class="topicnav">
+      <button class="ghost" data-act="topic" data-to="${t - 1}" ${t === 0 ? "disabled" : ""}>◀ Previous topic</button>
+      <button data-act="topic" data-to="${t + 1}" ${t === topics.length - 1 ? "disabled" : ""}>Next topic ▶</button></div>` : "";
+    return `<section class="topic">
+      <div class="topichead"><b>Topic ${t + 1} of ${topics.length}</b><span class="total">${voters(topics[t]).size} ▲</span></div>
+      <div class="stack">${items.join("")}</div>${nav}</section>`;
   };
 
   const actions = Object.entries(state.actions || {}).map(([id, a]) => ({ id, ...a }))
@@ -267,7 +271,7 @@ function renderBoard() {
       </div>
       <div class="steps">${PHASES.map((p, i) => `<span class="step ${i < phaseIdx ? "done" : ""} ${i === phaseIdx ? "current" : ""}">${p.label}</span>`).join("")}</div>
       <div class="hint">${esc(phase.help)}${phase.key === "vote" ? ` Votes left: <b>${MAX_VOTES - used}</b>` : ""}</div>
-      <div class="cols">${cols.map(colHtml).join("")}</div>
+      ${phase.key === "discuss" ? topicHtml() : `<div class="cols">${cols.map(colHtml).join("")}</div>`}
       ${actionsHtml}
       <p class="note">${isFac ? "You are the facilitator of this board. " : ""}Cards show their author's name from the Group phase on. Votes stay anonymous. Boards are deleted automatically after ${RETENTION_DAYS} days.</p>
     </div>`;
@@ -337,7 +341,7 @@ $app.addEventListener("click", async (e) => {
     case "next": case "back": {
       const i = PHASES.findIndex((p) => p.key === state.meta.phase);
       const j = btn.dataset.act === "next" ? i + 1 : i - 1;
-      if (PHASES[j]) await update(ref(db, `${base}/meta`), { phase: PHASES[j].key });
+      if (PHASES[j]) await update(ref(db, `${base}/meta`), { phase: PHASES[j].key, topic: 0 });
       break;
     }
     case "delete-board":
@@ -350,9 +354,13 @@ $app.addEventListener("click", async (e) => {
     case "del-card": await remove(ref(db, `${base}/cards/${id}`)); await remove(ref(db, `${base}/votes/${id}`)).catch(() => {}); break;
     case "del-action": await remove(ref(db, `${base}/actions/${id}`)); break;
     case "ungroup": await remove(ref(db, `${base}/cards/${id}/group`)); break;
+    case "topic": await update(ref(db, `${base}/meta`), { topic: Number(btn.dataset.to) }); break;
     case "vote": {
-      const mine = state.votes && state.votes[id] && state.votes[id][uid];
-      if (mine) await remove(ref(db, `${base}/votes/${id}/${uid}`));
+      // id is the group's first card; my vote may sit on any member if the board was regrouped
+      const mine = Object.entries(state.cards || {})
+        .filter(([cid, c]) => (cid === id || c.group === id) && state.votes?.[cid]?.[uid])
+        .map(([cid]) => cid);
+      if (mine.length) await Promise.all(mine.map((cid) => remove(ref(db, `${base}/votes/${cid}/${uid}`))));
       else await set(ref(db, `${base}/votes/${id}/${uid}`), true);
       break;
     }

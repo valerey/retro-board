@@ -92,6 +92,10 @@ input, select, textarea {
 .votebtn { background: #fff; color: var(--accent); border: 1px solid var(--accent); }
 .votebtn.on { background: var(--accent); color: #fff; }
 .total { font-weight: 600; color: var(--good); }
+.groupvote { width: 100%; }
+.topic { max-width: 640px; margin: 0 auto; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+.topichead, .topicnav { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+.topicnav { margin: 8px 0 0; }
 .author { font-size: .8em; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Action items */
