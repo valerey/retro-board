@@ -81,9 +81,10 @@ function checkinStats(data, key) {
 const PHASES = [
   { key: "mood",    label: "1. Check-in", help: "How are you today? Put your name anywhere on the half pie, also between two slices: drag it there, or click the spot." },
   { key: "write",   label: "2. Write",   help: "Write your cards. Other people's cards stay hidden until the facilitator moves on." },
-  { key: "group",   label: "3. Group",   help: "Drag a card onto another one to group similar topics. Drag a card out to a column background to ungroup." },
+  { key: "group",   label: "3. Group",   help: "Drag a card onto another one to group similar topics. Use Ungroup, or drag a card to a column background, to take it out." },
   { key: "vote",    label: "4. Vote",    help: "Spread your votes across groups or put several on the same one." },
-  { key: "discuss", label: "5. Discuss", help: "One topic at a time, most voted first. The facilitator moves to the next one. Write down action items." }
+  { key: "discuss", label: "5. Discuss", help: "One topic at a time, most voted first. The facilitator moves to the next one. Write down action items." },
+  { key: "recap",   label: "6. Recap",   help: "All action items, topic by topic." }
 ];
 
 // shown under each column title while writing, for people new to retrospectives
@@ -479,7 +480,7 @@ function renderBoard() {
     let right = "";
     if (phase.key === "write" && mine) {
       right = `<button class="ghost small" data-act="del-card" data-id="${c.id}">Delete</button>`;
-    } else if (phase.key === "group" && (mine || isFac) && c.group) {
+    } else if (phase.key === "group" && (mine || isFac) && (c.group || childrenOf(c.id).length)) {
       right = `<button class="ghost small" data-act="ungroup" data-id="${c.id}">Ungroup</button>`;
     }
     const meta = (right || phase.key !== "write") ? `<div class="meta">${who}${right}</div>` : "";
@@ -506,22 +507,21 @@ function renderBoard() {
     return `<section class="col ${colClass(name)}" data-col="${esc(name)}"><h3>${esc(name)}</h3>${phase.key === "write" ? `<p class="colhelp">${esc(COLUMN_HELP[name] || "")}</p>` : ""}${form}${body}</section>`;
   };
 
-  // discussion shows one group at a time instead of the board; one step past the last is the recap
-  const topicIdx = Math.min(Math.max(0, m.topic || 0), roots.length);
-  const recap = phase.key === "discuss" && topicIdx === roots.length;
+  // discussion shows one group at a time instead of the board; the recap is a phase of its own
+  const topicIdx = Math.max(0, Math.min(m.topic || 0, roots.length - 1));
+  const recap = phase.key === "recap";
   const topics = [...roots].sort((a, b) => points(b) - points(a) || (a.createdAt || 0) - (b.createdAt || 0));
   const topicHtml = () => {
     if (recap) {
       return `<section class="topic"><div class="topichead"><b>Recap</b><span class="author">${topics.length} topics</span></div>
-        ${checkinSummary ? `<div>${checkinSummary}</div>` : ""}
-        <div class="topicnav">${isFac ? `${topics.length ? `<button class="ghost" data-act="topic" data-to="${topics.length - 1}">◀ Back to topics</button>` : ""}
-        <button data-act="export">Export (.md)</button>` : ""}</div></section>`;
+        ${checkinSummary ? `<div>${checkinSummary}</div>` : ""}</section>`;
     }
+    if (!topics.length) return `<section class="topic"><p class="note">No topics to discuss.</p></section>`;
     const t = topicIdx;
     const items = [topics[t], ...childrenOf(topics[t].id)].map((c) => `<div class="card ${colClass(c.col)}">${esc(c.text)}<div class="meta"><span class="author">${esc(c.author || "Anonymous")}</span><span class="author">${esc(c.col)}</span></div></div>`);
     const nav = isFac ? `<div class="topicnav">
       ${t > 0 ? `<button class="ghost" data-act="topic" data-to="${t - 1}">◀ Previous topic</button>` : "<span></span>"}
-      <button data-act="topic" data-to="${t + 1}">${t === topics.length - 1 ? "Recap ▶" : "Next topic ▶"}</button></div>` : "";
+      ${t < topics.length - 1 ? `<button data-act="topic" data-to="${t + 1}">Next topic ▶</button>` : ""}</div>` : "";
     return `<section class="topic">
       <div class="topichead"><b>Topic ${t + 1} of ${topics.length}</b><span class="total">${points(topics[t])} ▲</span></div>
       ${titleHtml(topics[t])}<div class="stack">${items.join("")}</div>${nav}</section>`;
@@ -560,13 +560,14 @@ function renderBoard() {
         .map((x) => `<h4>${esc(x.title)}</h4>${actionList(x.list, false)}`).join("") || `<p class="note">No action items.</p>`}`;
     }
     const topic = topics[topicIdx];
+    if (!topic) return "";
     return `<h3>Action items for this topic</h3>
       <form class="add" id="addaction" data-topic="${topic.id}">
         <input maxlength="300" placeholder="Write an action item (no names needed)…" data-draft="__action:${topic.id}">
         <button type="submit">Add</button>
       </form>${actionList(actionsOf(topic), true)}`;
   };
-  const actionsHtml = phase.key === "discuss" ? `<div class="actions-panel">${actionsPanel()}</div>` : "";
+  const actionsHtml = phase.key === "discuss" || recap ? `<div class="actions-panel">${actionsPanel()}</div>` : "";
 
   let timerHtml = "";
   if (phase.key === "write" && m.minutes) {
@@ -583,6 +584,7 @@ function renderBoard() {
   // keep typed text and focus across live re-renders
   const active = document.activeElement;
   const activeDraft = active && active.dataset ? active.dataset.draft : null;
+  const caret = activeDraft ? [active.selectionStart, active.selectionEnd] : null;
 
   $app.innerHTML = `
     <div class="wrap">
@@ -594,13 +596,14 @@ function renderBoard() {
           <button class="ghost" data-act="home">Home</button>
           ${isFac ? `${phaseIdx > 0 ? `<button class="ghost" data-act="back">◀ Back</button>` : ""}
             ${phaseIdx < PHASES.length - 1 ? `<button data-act="next">Next phase ▶</button>` : ""}
+            ${recap ? `<button data-act="export">Export (.md)</button>` : ""}
             <button class="danger" data-act="delete-board">Delete board</button>` : ""}
         </div>
       </div>
       <div class="steps">${PHASES.map((p, i) => `<span class="step ${i < phaseIdx ? "done" : ""} ${i === phaseIdx ? "current" : ""}">${p.label}</span>`).join("")}</div>
       <div class="hint">${esc(phase.help)}${phase.key === "vote" ? ` Votes left: <b>${Math.max(0, maxVotes - used)}</b> of ${maxVotes}` : ""}</div>
       ${timerHtml}
-      ${phase.key === "mood" ? checkinHtml() : phase.key === "discuss" ? topicHtml() : `<div class="cols">${cols.map(colHtml).join("")}</div>`}
+      ${phase.key === "mood" ? checkinHtml() : phase.key === "discuss" || recap ? topicHtml() : `<div class="cols">${cols.map(colHtml).join("")}</div>`}
       ${actionsHtml}
       <p class="note">${isFac ? "You are the facilitator of this board. " : ""}Cards show their author's name from the Group phase on. Votes stay anonymous. Boards are deleted automatically after ${RETENTION_DAYS} days.</p>
     </div>`;
@@ -610,7 +613,7 @@ function renderBoard() {
     if (drafts[el.dataset.draft]) el.value = drafts[el.dataset.draft];
     if (el.dataset.draft === activeDraft) {
       el.focus();
-      try { el.setSelectionRange(el.value.length, el.value.length); } catch (_) { /* not supported */ }
+      try { el.setSelectionRange(...caret); } catch (_) { /* not supported */ }
     }
   });
 }
@@ -675,7 +678,11 @@ $app.addEventListener("click", async (e) => {
     case "next": case "back": {
       const i = PHASES.findIndex((p) => p.key === state.meta.phase);
       const j = btn.dataset.act === "next" ? i + 1 : i - 1;
-      if (PHASES[j]) await update(ref(db, `${base}/meta`), { phase: PHASES[j].key, topic: 0, writeEndsAt: null });
+      if (!PHASES[j]) break;
+      const change = { phase: PHASES[j].key, writeEndsAt: null };
+      // the discussion starts from the first topic; coming back from the recap keeps the last one
+      if (change.phase === "discuss" && j > i) change.topic = 0;
+      await update(ref(db, `${base}/meta`), change);
       break;
     }
     case "delete-board":
@@ -709,7 +716,20 @@ $app.addEventListener("click", async (e) => {
       break;
     }
     case "del-action": await remove(ref(db, `${base}/actions/${id}`)); break;
-    case "ungroup": await remove(ref(db, `${base}/cards/${id}/group`)); break;
+    case "ungroup": {
+      const all = state.cards || {};
+      if (all[id]?.group) { await remove(ref(db, `${base}/cards/${id}/group`)); break; }
+      // the group's first card leaves: the oldest of the others takes its place
+      const rest = Object.keys(all).filter((k) => all[k].group === id)
+        .sort((a, b) => (all[a].createdAt || 0) - (all[b].createdAt || 0));
+      if (!rest.length) break;
+      const [next, ...others] = rest;
+      await update(ref(db, `${base}/cards`), Object.fromEntries([[`${next}/group`, null], ...others.map((k) => [`${k}/group`, next])]));
+      // only the facilitator can write topic names, so only then can the name stay with the group
+      const title = state.meta.titles?.[id];
+      if (title && state.meta.facilitator === uid) await update(ref(db, `${base}/meta/titles`), { [id]: null, [next]: title });
+      break;
+    }
     case "topic": await update(ref(db, `${base}/meta`), { topic: Number(btn.dataset.to) }); break;
     case "export": exportMarkdown(); break;
     case "start-timer":
