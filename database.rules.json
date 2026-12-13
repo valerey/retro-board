@@ -20,6 +20,7 @@
           "$cardId": {
             ".write": "auth != null && (!data.exists() || data.child('uid').val() === auth.uid || root.child('boards').child($id).child('meta/facilitator').val() === auth.uid)",
             "text": { ".validate": "newData.isString() && newData.val().length <= 500" },
+            "author": { ".validate": "newData.isString() && newData.val().length <= 40" },
             "group": { ".write": "auth != null" }
           }
         },

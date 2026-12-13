@@ -69,8 +69,11 @@ input, select, textarea {
 .col textarea { min-height: 60px; resize: vertical; }
 .col form button { margin-top: 6px; width: 100%; }
 
-.group { margin-bottom: 10px; border-radius: 10px; }
-.group.multi { background: var(--accent-soft); padding: 6px; }
+/* same padding for single and grouped cards, so every card has the same width */
+.group { margin-bottom: 10px; border-radius: 10px; padding: 6px; }
+/* cards of one group share the height of the tallest */
+.stack { display: grid; grid-auto-rows: 1fr; }
+.group.multi { background: var(--accent-soft); }
 .card {
   background: #fffbe6;
   border: 1px solid #f1e8b4;
@@ -89,6 +92,7 @@ input, select, textarea {
 .votebtn { background: #fff; color: var(--accent); border: 1px solid var(--accent); }
 .votebtn.on { background: var(--accent); color: #fff; }
 .total { font-weight: 600; color: var(--good); }
+.author { font-size: .8em; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Action items */
 .actions-panel { margin-top: 20px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }

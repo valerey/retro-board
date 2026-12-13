@@ -27,6 +27,13 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => (
 ));
 
 let db, uid = null, boardId = null, unsub = null, state = null;
+let myName = (() => { try { return localStorage.getItem("retro.name") || ""; } catch (_) { return ""; } })();
+const MAX_NAME = 40;
+
+function saveName(name) {
+  myName = name.trim().slice(0, MAX_NAME);
+  try { localStorage.setItem("retro.name", myName); } catch (_) { /* storage unavailable */ }
+}
 const drafts = {};
 
 /* ---------- startup ---------- */
@@ -126,8 +133,22 @@ function renderHome() {
     const bytes = crypto.getRandomValues(new Uint8Array(9));
     const id = Array.from(bytes, (b) => b.toString(36).padStart(2, "0")).join("").slice(0, 12);
     const createdAt = Date.now();
-    await set(ref(db, `boards/${id}/meta`), { name, template, phase: "write", facilitator: uid, createdAt });
-    await set(ref(db, `index/${id}`), createdAt);
+    const btn = e.target.querySelector("button[type=submit]");
+    const form = e.target;
+    form.querySelector(".err")?.remove();
+    btn.disabled = true;
+    try {
+      await set(ref(db, `boards/${id}/meta`), { name, template, phase: "write", facilitator: uid, createdAt });
+      await set(ref(db, `index/${id}`), createdAt);
+    } catch (err) {
+      btn.disabled = false;
+      const hint = /permission/i.test(err.message)
+        ? "The database refused the write. Check that the rules in database.rules.json are published in the Firebase console."
+        : "Check your connection and try again.";
+      form.insertAdjacentHTML("beforeend",
+        `<div class="err"><b>Could not create the board.</b><br>${esc(err.message)}<br>${hint}</div>`);
+      return;
+    }
     rememberBoard(id, name);
     location.hash = `#/b/${id}`;
   });
@@ -136,6 +157,21 @@ function renderHome() {
 /* ---------- board ---------- */
 
 function renderBoard() {
+  if (!myName) {
+    // live updates must not wipe what is being typed in the name field
+    if ($app.querySelector("#setname")) return;
+    $app.innerHTML = `
+      <div class="home">
+        <h1>${esc(state.meta.name)}</h1>
+        <form id="setname">
+          <label for="myname">Your name (shown on your cards)</label>
+          <input id="myname" maxlength="${MAX_NAME}" placeholder="e.g. Valentina" required autocomplete="name">
+          <div class="row"><button type="submit">Join board</button></div>
+        </form>
+      </div>`;
+    $app.querySelector("#myname").focus();
+    return;
+  }
   const m = state.meta;
   const isFac = m.facilitator === uid;
   const phaseIdx = Math.max(0, PHASES.findIndex((p) => p.key === m.phase));
@@ -162,19 +198,22 @@ function renderBoard() {
     if (phase.key === "write" && !mine) {
       return `<div class="card hidden" data-id="${c.id}">•••</div>`;
     }
-    let meta = "";
+    // the author is shown once cards are revealed (from the group phase on)
+    const who = phase.key === "write" ? "<span></span>" : `<span class="author">${esc(c.author || "Anonymous")}</span>`;
+    let right = "";
     if (phase.key === "write" && mine) {
-      meta = `<div class="meta"><span></span><button class="ghost small" data-act="del-card" data-id="${c.id}">Delete</button></div>`;
+      right = `<button class="ghost small" data-act="del-card" data-id="${c.id}">Delete</button>`;
     } else if (phase.key === "group" && (mine || isFac) && c.group) {
-      meta = `<div class="meta"><span></span><button class="ghost small" data-act="ungroup" data-id="${c.id}">Ungroup</button></div>`;
+      right = `<button class="ghost small" data-act="ungroup" data-id="${c.id}">Ungroup</button>`;
     } else if (phase.key === "vote") {
       const on = myVote(c.id);
-      meta = `<div class="meta"><span></span><button class="votebtn small ${on ? "on" : ""}" data-act="vote" data-id="${c.id}"
-        ${!on && used >= MAX_VOTES ? "disabled" : ""}>${on ? "Voted ✓" : "Vote"}</button></div>`;
+      right = `<button class="votebtn small ${on ? "on" : ""}" data-act="vote" data-id="${c.id}"
+        ${!on && used >= MAX_VOTES ? "disabled" : ""}>${on ? "Voted ✓" : "Vote"}</button>`;
     } else if (phase.key === "discuss") {
       const n = voteCount(c.id);
-      meta = n ? `<div class="meta"><span></span><span class="total">${n} ▲</span></div>` : "";
+      right = n ? `<span class="total">${n} ▲</span>` : "";
     }
+    const meta = (right || phase.key !== "write") ? `<div class="meta">${who}${right}</div>` : "";
     const drag = phase.key === "group" ? ` draggable="true"` : "";
     return `<div class="card ${mine ? "mine" : ""}" data-id="${c.id}"${drag}>${esc(c.text)}${meta}</div>`;
   };
@@ -187,7 +226,7 @@ function renderBoard() {
       const kids = childrenOf(r.id);
       const total = groupTotal(r);
       const head = kids.length && phase.key === "discuss" ? `<div class="meta"><b>Group total</b><span class="total">${total} ▲</span></div>` : "";
-      return `<div class="group ${kids.length ? "multi" : ""}">${head}${cardHtml(r)}${kids.map(cardHtml).join("")}</div>`;
+      return `<div class="group ${kids.length ? "multi" : ""}">${head}<div class="stack">${cardHtml(r)}${kids.map(cardHtml).join("")}</div></div>`;
     }).join("");
     const form = phase.key === "write" ? `
       <form data-col="${esc(name)}" class="addcard">
@@ -218,6 +257,7 @@ function renderBoard() {
       <div class="topbar">
         <h2>${esc(m.name)}</h2>
         <div class="actions">
+          <button class="ghost" data-act="rename" title="Change the name shown on your new cards">You: ${esc(myName)}</button>
           <button class="ghost" data-act="copy">Copy link</button>
           <button class="ghost" data-act="home">Home</button>
           ${isFac ? `<button class="ghost" data-act="back" ${phaseIdx === 0 ? "disabled" : ""}>◀ Back</button>
@@ -229,7 +269,7 @@ function renderBoard() {
       <div class="hint">${esc(phase.help)}${phase.key === "vote" ? ` Votes left: <b>${MAX_VOTES - used}</b>` : ""}</div>
       <div class="cols">${cols.map(colHtml).join("")}</div>
       ${actionsHtml}
-      <p class="note">${isFac ? "You are the facilitator of this board. " : ""}Cards are anonymous in the interface. Boards are deleted automatically after ${RETENTION_DAYS} days.</p>
+      <p class="note">${isFac ? "You are the facilitator of this board. " : ""}Cards show their author's name from the Group phase on. Votes stay anonymous. Boards are deleted automatically after ${RETENTION_DAYS} days.</p>
     </div>`;
 
   $app.querySelectorAll("[data-draft]").forEach((el) => {
@@ -256,7 +296,12 @@ $app.addEventListener("submit", async (e) => {
     if (!text) return;
     drafts[f.dataset.col] = "";
     ta.value = "";
-    await push(ref(db, `boards/${boardId}/cards`), { col: f.dataset.col, text, uid, createdAt: Date.now() });
+    await push(ref(db, `boards/${boardId}/cards`), { col: f.dataset.col, text, uid, author: myName, createdAt: Date.now() });
+  } else if (f.id === "setname") {
+    const name = f.querySelector("#myname").value.trim();
+    if (!name) return;
+    saveName(name);
+    renderBoard();
   } else if (f.id === "addaction") {
     const inp = f.querySelector("input");
     const text = inp.value.trim();
@@ -284,6 +329,11 @@ $app.addEventListener("click", async (e) => {
       try { await navigator.clipboard.writeText(location.href); btn.textContent = "Copied ✓"; } catch (_) { prompt("Copy this link:", location.href); }
       break;
     case "home": location.hash = "#/"; break;
+    case "rename": {
+      const name = prompt("Your name (shown on the cards you write from now on):", myName);
+      if (name && name.trim()) { saveName(name); renderBoard(); }
+      break;
+    }
     case "next": case "back": {
       const i = PHASES.findIndex((p) => p.key === state.meta.phase);
       const j = btn.dataset.act === "next" ? i + 1 : i - 1;

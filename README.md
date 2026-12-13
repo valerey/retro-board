@@ -4,6 +4,7 @@ Bacheca di retrospettiva in HTML + JavaScript puri (nessuna build), con Firebase
 
 - Fasi guidate dal facilitatore: Write → Group → Vote → Discuss
 - Le carte altrui restano nascoste finché il facilitatore non passa alla fase successiva
+- Ogni carta mostra il nome di chi l'ha scritta (dalla fase Group in poi); i voti restano anonimi
 - Raggruppamento con drag & drop, 3 voti a testa, action item senza nomi
 - Nessun export: le bacheche si cancellano da sole dopo 3 giorni (o subito, con "Delete board")
 - Interfaccia in inglese
@@ -30,9 +31,10 @@ più vecchie di `RETENTION_DAYS` (`firebase-config.js`). Se cambi i giorni, aggi
 
 ## Limiti da conoscere
 
-- **Anonimato**: nell'interfaccia le carte non mostrano l'autore, ma nel database ogni carta conserva l'id anonimo di chi
-  l'ha scritta (serve per permettergli di cancellarla). Chi ha accesso alla console Firebase potrebbe quindi risalire
-  a "stessa persona = stesse carte", non a chi sia. Nessun nome o email viene salvato.
+- **Nomi sulle carte**: al primo ingresso in una bacheca ognuno scrive il proprio nome, che resta salvato nel browser
+  e viene copiato su ogni carta che scrive (modificabile dal pulsante "You: ..."). Il nome è dichiarato, non verificato:
+  nessun login, quindi chiunque può scrivere un nome qualsiasi. Le carte create prima di questa versione appaiono come
+  "Anonymous". I voti restano anonimi nell'interfaccia; nel database ogni voto conserva l'id anonimo di chi l'ha dato.
 - **Carte nascoste nella fase Write**: sono nascoste dall'interfaccia, non cifrate; un utente tecnico potrebbe leggerle dal database.
 - **Rete aziendale**: Firebase usa WebSocket (con ripiego su long polling). Se l'azienda blocca `*.firebaseio.com`
   o `*.googleapis.com`, l'app non si connette. Provala dalla rete aziendale prima di fidarti.
