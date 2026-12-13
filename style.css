@@ -110,6 +110,7 @@ input, select, textarea {
 .c3 { --col-bg: #f8d8da; --col-line: #e88288; --col-deep: #9c131e; }
 .col.dropzone { outline: 2px dashed var(--accent-text); }
 .col h3 { margin: 0 0 12px; font-size: 16px; }
+.colhelp { margin: -6px 0 10px; font-size: 12px; color: var(--muted); min-height: 36px; }
 .col form { margin-bottom: 12px; }
 .col textarea { min-height: 64px; resize: vertical; }
 .col form button { margin-top: 8px; width: 100%; }
@@ -154,6 +155,10 @@ input, select, textarea {
 .gauge text { font-size: 17px; }
 .slice { stroke: var(--panel); stroke-width: 2; opacity: .55; }
 .s1 { fill: #2b5cd1; } .s2 { fill: #7fd2cd; } .s3 { fill: #abf459; } .s4 { fill: #ffc45c; } .s5 { fill: #ee0e4a; }
+/* on the dark panel a translucent slice looks dull: full strength there */
+:root[data-theme="dark"] .slice { opacity: 1; }
+/* keeps your own name visible on the lime slice */
+.gauge .chip.me { box-shadow: 0 0 0 2px var(--text); }
 .ends { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; }
 .chip { padding: 2px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); font-weight: 600; white-space: nowrap; }
 .gauge .chip { position: absolute; transform: translate(-50%, -50%); font-size: 11px; line-height: 16px; padding: 0 6px; max-width: 96px; overflow: hidden; text-overflow: ellipsis; }

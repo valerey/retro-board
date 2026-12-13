@@ -82,6 +82,23 @@ const PHASES = [
   { key: "discuss", label: "5. Discuss", help: "One topic at a time, most voted first. The facilitator moves to the next one. Write down action items." }
 ];
 
+// shown under each column title while writing, for people new to retrospectives
+const COLUMN_HELP = {
+  "Start": "Something we don't do yet and should.",
+  "Stop": "Something that gets in the way and we should drop. Talk about the habit, not the person.",
+  "Continue": "Something that works and we want to keep.",
+  "Mad": "What frustrated you. Describe what happened, not who did it.",
+  "Sad": "What disappointed you, or what you missed.",
+  "Glad": "What made you happy or helped you.",
+  "Went well": "What worked: a habit, some help you got, a result. Small things count.",
+  "To improve": "What slowed you down or made work harder. Describe the problem, not the person.",
+  "Ideas": "Something we could try, even small. It doesn't need to be fully worked out.",
+  "Liked": "What you enjoyed or found useful.",
+  "Learned": "Something new you found out, about the work or about us.",
+  "Lacked": "What was missing: information, tools, time, support.",
+  "Longed for": "What you wish we had."
+};
+
 const DEFAULT_VOTES = 3, DEFAULT_MINUTES = 5;
 const $app = document.getElementById("app");
 
@@ -383,7 +400,7 @@ function renderBoard() {
         <textarea maxlength="500" placeholder="Write a card…" data-draft="${esc(name)}"></textarea>
         <button type="submit">Add</button>
       </form>` : "";
-    return `<section class="col ${colClass(name)}" data-col="${esc(name)}"><h3>${esc(name)}</h3>${form}${body}</section>`;
+    return `<section class="col ${colClass(name)}" data-col="${esc(name)}"><h3>${esc(name)}</h3>${phase.key === "write" ? `<p class="colhelp">${esc(COLUMN_HELP[name] || "")}</p>` : ""}${form}${body}</section>`;
   };
 
   // discussion shows one group at a time instead of the board; one step past the last is the recap
