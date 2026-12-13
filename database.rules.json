@@ -16,6 +16,14 @@
           ".validate": "newData.hasChildren(['name', 'template', 'phase', 'facilitator', 'createdAt'])",
           "name": { ".validate": "newData.isString() && newData.val().length <= 80" }
         },
+        "checkin": {
+          "$uid": {
+            ".write": "auth != null && $uid === auth.uid",
+            ".validate": "newData.hasChildren(['name'])",
+            "name": { ".validate": "newData.isString() && newData.val().length <= 40" },
+            "$scale": { ".validate": "newData.child('x').isNumber() && newData.child('y').isNumber()" }
+          }
+        },
         "cards": {
           "$cardId": {
             ".write": "auth != null && (!data.exists() || data.child('uid').val() === auth.uid || root.child('boards').child($id).child('meta/facilitator').val() === auth.uid)",

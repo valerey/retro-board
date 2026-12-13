@@ -12,11 +12,45 @@ const TEMPLATES = {
   fourl: { label: "4Ls (Liked / Learned / Lacked / Longed for)", cols: ["Liked", "Learned", "Lacked", "Longed for"] }
 };
 
+// check-in scales: five steps each, from the left end of the half pie to the right end
+const SCALES = {
+  mood:     { label: "Mood",     steps: [["😫", "Awful"], ["😟", "Low"], ["😐", "So-so"], ["🙂", "Good"], ["🤩", "Great"]] },
+  weather:  { label: "Weather",  steps: [["⛈️", "Stormy"], ["🌧️", "Rainy"], ["☁️", "Cloudy"], ["🌤️", "Mostly sunny"], ["☀️", "Sunny"]] },
+  energy:   { label: "Energy",   steps: [["😴", "Empty"], ["🥱", "Tired"], ["😐", "OK"], ["😃", "Lively"], ["😎", "Charged"]] },
+  workload: { label: "Workload", steps: [["😌", "Light"], ["🙂", "Easy"], ["😐", "Balanced"], ["😓", "Heavy"], ["🤯", "Too much"]] }
+};
+const GAUGE = { w: 400, h: 220, cx: 200, cy: 205, r: 195 };
+
+// a point of the half pie is stored as x, y in viewBox units; only its angle gives the value (1 to 5)
+function gaugeValue(p) {
+  return 1 + 4 * (1 - Math.atan2(Math.max(0, GAUGE.cy - p.y), p.x - GAUGE.cx) / Math.PI);
+}
+function clampToGauge(x, y) {
+  let dx = x - GAUGE.cx, dy = Math.min(0, y - GAUGE.cy);
+  const d = Math.hypot(dx, dy) || 1;
+  const k = Math.min(1, GAUGE.r / d);
+  return { x: Math.round(GAUGE.cx + dx * k), y: Math.round(GAUGE.cy + dy * k) };
+}
+function gaugeSvg(steps) {
+  const at = (deg, r) => `${(GAUGE.cx - r * Math.cos(deg * Math.PI / 180)).toFixed(1)} ${(GAUGE.cy - r * Math.sin(deg * Math.PI / 180)).toFixed(1)}`;
+  return `<svg viewBox="0 0 ${GAUGE.w} ${GAUGE.h}" aria-hidden="true">${steps.map(([icon, label], i) => {
+    const [x, y] = at(i * 36 + 18, GAUGE.r * 0.8).split(" ");
+    return `<g><title>${label}</title><path class="slice s${i + 1}" d="M ${GAUGE.cx} ${GAUGE.cy} L ${at(i * 36, GAUGE.r)} A ${GAUGE.r} ${GAUGE.r} 0 0 1 ${at((i + 1) * 36, GAUGE.r)} Z"/>
+      <text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${icon}</text></g>`;
+  }).join("")}</svg>`;
+}
+const scalesOf = (meta) => String(meta.scales || "mood").split(",").filter((k) => SCALES[k]);
+function checkinStats(data, key) {
+  const values = Object.values(data || {}).filter((v) => v[key]).map((v) => gaugeValue(v[key]));
+  return values.length ? { n: values.length, average: (values.reduce((a, b) => a + b, 0) / values.length).toFixed(1) } : null;
+}
+
 const PHASES = [
-  { key: "write",   label: "1. Write",   help: "Write your cards. Other people's cards stay hidden until the facilitator moves on." },
-  { key: "group",   label: "2. Group",   help: "Drag a card onto another one to group similar topics. Drag a card out to a column background to ungroup." },
-  { key: "vote",    label: "3. Vote",    help: "Spread your votes across groups or put several on the same one." },
-  { key: "discuss", label: "4. Discuss", help: "One topic at a time, most voted first. The facilitator moves to the next one. Write down action items." }
+  { key: "mood",    label: "1. Check-in", help: "How are you today? Put your name anywhere on the half pie, also between two slices: drag it there, or click the spot." },
+  { key: "write",   label: "2. Write",   help: "Write your cards. Other people's cards stay hidden until the facilitator moves on." },
+  { key: "group",   label: "3. Group",   help: "Drag a card onto another one to group similar topics. Drag a card out to a column background to ungroup." },
+  { key: "vote",    label: "4. Vote",    help: "Spread your votes across groups or put several on the same one." },
+  { key: "discuss", label: "5. Discuss", help: "One topic at a time, most voted first. The facilitator moves to the next one. Write down action items." }
 ];
 
 const DEFAULT_VOTES = 3, DEFAULT_MINUTES = 5;
@@ -49,6 +83,57 @@ setInterval(() => {
   el.textContent = timerText(Number(el.dataset.timer));
   el.classList.toggle("expired", secondsLeft(Number(el.dataset.timer)) <= 0);
 }, 500);
+
+// buttons are never disabled: when an action is not possible we say why
+function notify(text) {
+  document.querySelector(".toast")?.remove();
+  const el = Object.assign(document.createElement("div"), { className: "toast", textContent: text });
+  el.setAttribute("role", "status");
+  document.body.append(el);
+  setTimeout(() => el.remove(), 3000);
+}
+
+// the facilitator's download: action items first, then topics by votes
+function exportMarkdown() {
+  const cards = Object.entries(state.cards || {}).map(([id, c]) => ({ id, ...c }));
+  const ids = new Set(cards.map((c) => c.id));
+  const isChild = (c) => c.group && ids.has(c.group);
+  const members = (r) => [r, ...cards.filter((c) => c.group === r.id)];
+  const points = (r) => members(r).reduce((s, c) => s + Object.values(state.votes?.[c.id] || {}).reduce((a, v) => a + Number(v), 0), 0);
+  const line = (t) => String(t).replace(/\s*\n\s*/g, " ");
+  const titleOf = (r) => members(r).map((c) => state.meta.titles?.[c.id]).find(Boolean);
+  const actions = Object.values(state.actions || {}).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  const out = [`# ${line(state.meta.name)}`, "", new Date(state.meta.createdAt).toLocaleDateString("en-GB"), "", "## Action items", ""];
+  const stats = scalesOf(state.meta).map((key) => [SCALES[key].label, checkinStats(state.checkin, key)]).filter(([, st]) => st);
+  if (stats.length) out.splice(3, 0, "", "## Check-in", "", ...stats.map(([label, st]) => `- ${label}: ${st.average} out of 5 (${st.n} ${st.n === 1 ? "answer" : "answers"})`));
+  cards.filter((c) => !isChild(c)).sort((a, b) => points(b) - points(a)).forEach((r, i) => {
+    out.push("", `### ${i + 1}. ${titleOf(r) ? `${line(titleOf(r))}, ` : ""}${points(r)} ${points(r) === 1 ? "vote" : "votes"}`, "",
+      ...members(r).map((c) => `- [${c.col}] ${line(c.text)} (${line(c.author || "Anonymous")})`));
+  });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([out.join("\n") + "\n"], { type: "text/markdown" }));
+  a.download = `${state.meta.name.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || "retro"}.md`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// theme: follows the system until the person picks one
+const systemDark = matchMedia("(prefers-color-scheme: dark)");
+let theme = (() => { try { return localStorage.getItem("retro.theme"); } catch (_) { return null; } })();
+const themeBtn = Object.assign(document.createElement("button"), { className: "ghost small themebtn", type: "button" });
+function applyTheme() {
+  const dark = theme ? theme === "dark" : systemDark.matches;
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  themeBtn.textContent = dark ? "☀ Light" : "☾ Dark";
+}
+themeBtn.addEventListener("click", () => {
+  theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  try { localStorage.setItem("retro.theme", theme); } catch (_) { /* storage unavailable */ }
+  applyTheme();
+});
+systemDark.addEventListener("change", applyTheme);
+applyTheme();
+document.body.append(themeBtn);
 
 /* ---------- startup ---------- */
 
@@ -138,7 +223,9 @@ function renderHome() {
         <input id="minutes" type="number" min="1" max="60" value="${DEFAULT_MINUTES}" required>
         <label for="maxvotes">Votes per person</label>
         <input id="maxvotes" type="number" min="1" max="20" value="${DEFAULT_VOTES}" required>
-        <div class="row"><button type="submit">Create board</button></div>
+        <label>Check-in scales</label>
+        <div class="checks">${Object.entries(SCALES).map(([k, sc]) => `<label><input type="checkbox" name="scale" value="${k}" ${k === "mood" ? "checked" : ""}> ${sc.label}</label>`).join("")}</div>
+        <div class="row"><button type="submit" class="accent">Create board</button></div>
       </form>
       ${recent.length ? `<div class="recent"><b>Recent on this device</b>
         ${recent.map((b) => `<a href="#/b/${esc(b.id)}">${esc(b.name)}</a>`).join("")}</div>` : ""}
@@ -151,18 +238,23 @@ function renderHome() {
     if (!name) return;
     const minutes = Number($app.querySelector("#minutes").value);
     const votes = Number($app.querySelector("#maxvotes").value);
+    const scales = [...$app.querySelectorAll("input[name=scale]:checked")].map((el) => el.value).join(",");
+    if (!scales) { notify("Pick at least one check-in scale."); return; }
     const bytes = crypto.getRandomValues(new Uint8Array(9));
     const id = Array.from(bytes, (b) => b.toString(36).padStart(2, "0")).join("").slice(0, 12);
     const createdAt = Date.now();
     const btn = e.target.querySelector("button[type=submit]");
     const form = e.target;
+    if (form.dataset.busy) return;
+    form.dataset.busy = "1";
     form.querySelector(".err")?.remove();
-    btn.disabled = true;
+    btn.textContent = "Creating…";
     try {
-      await set(ref(db, `boards/${id}/meta`), { name, template, minutes, votes, phase: "write", facilitator: uid, createdAt });
+      await set(ref(db, `boards/${id}/meta`), { name, template, minutes, votes, scales, phase: "mood", facilitator: uid, createdAt });
       await set(ref(db, `index/${id}`), createdAt);
     } catch (err) {
-      btn.disabled = false;
+      delete form.dataset.busy;
+      btn.textContent = "Create board";
       const hint = /permission/i.test(err.message)
         ? "The database refused the write. Check that the rules in database.rules.json are published in the Firebase console."
         : "Check your connection and try again.";
@@ -215,6 +307,16 @@ function renderBoard() {
   const myPoints = (r) => membersOf(r).reduce((s, c) => s + Number(votes[c.id]?.[uid] || 0), 0);
   const used = roots.reduce((s, r) => s + myPoints(r), 0);
 
+  const colClass = (col) => `c${Math.max(0, cols.indexOf(col))}`;
+
+  // group names live under meta, so only the facilitator writes them; any member's name survives a regroup
+  const titleOf = (r) => membersOf(r).map((c) => m.titles?.[c.id]).find(Boolean) || "";
+  const titleHtml = (r) => {
+    const title = titleOf(r);
+    const button = isFac ? `<button class="ghost small" data-act="name-topic" data-id="${r.id}">${title ? "✎" : "✎ Name"}</button>` : "";
+    return title || button ? `<div class="gtitle"><b>${esc(title)}</b>${button}</div>` : "";
+  };
+
   const cardHtml = (c) => {
     const mine = c.uid === uid;
     if (phase.key === "write" && !mine) {
@@ -230,7 +332,7 @@ function renderBoard() {
     }
     const meta = (right || phase.key !== "write") ? `<div class="meta">${who}${right}</div>` : "";
     const drag = phase.key === "group" ? ` draggable="true"` : "";
-    return `<div class="card ${mine ? "mine" : ""}" data-id="${c.id}"${drag}>${esc(c.text)}${meta}</div>`;
+    return `<div class="card ${colClass(c.col)} ${mine ? "mine" : ""}" data-id="${c.id}"${drag}>${esc(c.text)}${meta}</div>`;
   };
 
   const colHtml = (name) => {
@@ -239,44 +341,80 @@ function renderBoard() {
       const kids = childrenOf(r.id);
       const mine = myPoints(r);
       const vote = phase.key === "vote" ? `<div class="groupvote">
-        <button class="votebtn small" data-act="vote" data-delta="-1" data-id="${r.id}" aria-label="Remove a vote" ${mine ? "" : "disabled"}>−</button>
+        <button class="votebtn small" data-act="vote" data-delta="-1" data-id="${r.id}" aria-label="Remove a vote">−</button>
         <span>${mine} ${mine === 1 ? "vote" : "votes"} from you</span>
-        <button class="votebtn small ${mine ? "on" : ""}" data-act="vote" data-delta="1" data-id="${r.id}" aria-label="Add a vote" ${used >= maxVotes ? "disabled" : ""}>+</button></div>` : "";
-      return `<div class="group ${kids.length ? "multi" : ""}"><div class="stack">${cardHtml(r)}${kids.map(cardHtml).join("")}</div>${vote}</div>`;
+        <button class="votebtn small ${mine ? "on" : ""}" data-act="vote" data-delta="1" data-id="${r.id}" aria-label="Add a vote">+</button></div>` : "";
+      return `<div class="group ${kids.length ? "multi" : ""}">${phase.key === "group" && kids.length ? titleHtml(r) : ""}${phase.key === "vote" && titleOf(r) ? `<div class="gtitle"><b>${esc(titleOf(r))}</b></div>` : ""}<div class="stack">${cardHtml(r)}${kids.map(cardHtml).join("")}</div>${vote}</div>`;
     }).join("");
     const form = phase.key === "write" ? `
       <form data-col="${esc(name)}" class="addcard">
         <textarea maxlength="500" placeholder="Write a card…" data-draft="${esc(name)}"></textarea>
         <button type="submit">Add</button>
       </form>` : "";
-    return `<section class="col" data-col="${esc(name)}"><h3>${esc(name)}</h3>${form}${body}</section>`;
+    return `<section class="col ${colClass(name)}" data-col="${esc(name)}"><h3>${esc(name)}</h3>${form}${body}</section>`;
   };
 
-  // discussion shows one group at a time instead of the board
+  // discussion shows one group at a time instead of the board; one step past the last is the recap
+  const topicIdx = Math.min(Math.max(0, m.topic || 0), roots.length);
+  const recap = phase.key === "discuss" && topicIdx === roots.length;
+  const topics = [...roots].sort((a, b) => points(b) - points(a) || (a.createdAt || 0) - (b.createdAt || 0));
   const topicHtml = () => {
-    const topics = [...roots].sort((a, b) => points(b) - points(a) || (a.createdAt || 0) - (b.createdAt || 0));
-    if (!topics.length) return `<p class="note">No cards to discuss.</p>`;
-    const t = Math.min(Math.max(0, m.topic || 0), topics.length - 1);
-    const items = [topics[t], ...childrenOf(topics[t].id)].map((c) => `<div class="card">${esc(c.text)}<div class="meta"><span class="author">${esc(c.author || "Anonymous")}</span><span class="author">${esc(c.col)}</span></div></div>`);
+    if (recap) {
+      return `<section class="topic"><div class="topichead"><b>Recap</b><span class="author">${topics.length} topics</span></div>
+        ${checkinSummary ? `<div>${checkinSummary}</div>` : ""}
+        <div class="topicnav">${isFac ? `${topics.length ? `<button class="ghost" data-act="topic" data-to="${topics.length - 1}">◀ Back to topics</button>` : ""}
+        <button data-act="export">Export (.md)</button>` : ""}</div></section>`;
+    }
+    const t = topicIdx;
+    const items = [topics[t], ...childrenOf(topics[t].id)].map((c) => `<div class="card ${colClass(c.col)}">${esc(c.text)}<div class="meta"><span class="author">${esc(c.author || "Anonymous")}</span><span class="author">${esc(c.col)}</span></div></div>`);
     const nav = isFac ? `<div class="topicnav">
-      <button class="ghost" data-act="topic" data-to="${t - 1}" ${t === 0 ? "disabled" : ""}>◀ Previous topic</button>
-      <button data-act="topic" data-to="${t + 1}" ${t === topics.length - 1 ? "disabled" : ""}>Next topic ▶</button></div>` : "";
+      ${t > 0 ? `<button class="ghost" data-act="topic" data-to="${t - 1}">◀ Previous topic</button>` : "<span></span>"}
+      <button data-act="topic" data-to="${t + 1}">${t === topics.length - 1 ? "Recap ▶" : "Next topic ▶"}</button></div>` : "";
     return `<section class="topic">
       <div class="topichead"><b>Topic ${t + 1} of ${topics.length}</b><span class="total">${points(topics[t])} ▲</span></div>
-      <div class="stack">${items.join("")}</div>${nav}</section>`;
+      ${titleHtml(topics[t])}<div class="stack">${items.join("")}</div>${nav}</section>`;
   };
+
+  const people = Object.entries(state.checkin || {}).map(([id, v]) => ({ id, ...v }));
+  const checkinSummary = scalesOf(m).map((key) => {
+    const st = checkinStats(state.checkin, key);
+    return st ? `${SCALES[key].label}: ${st.average} out of 5 (${st.n})` : "";
+  }).filter(Boolean).join(" · ");
+  const checkinHtml = () => `<div class="gauges">${scalesOf(m).map((key) => {
+    const scale = SCALES[key];
+    const chips = people.filter((x) => x[key]).map((x) => `<span class="chip ${x.id === uid ? "me" : ""}" ${x.id === uid ? `draggable="true"` : ""}
+      style="left:${(x[key].x / GAUGE.w * 100).toFixed(2)}%;top:${(x[key].y / GAUGE.h * 100).toFixed(2)}%">${esc(x.name)}</span>`).join("");
+    const placed = people.some((x) => x.id === uid && x[key]);
+    return `<section class="gaugebox"><h3>${scale.label}</h3>
+      <div class="tray">${placed ? "" : `<span class="chip me" draggable="true">${esc(myName)}</span> ← drag your name onto the pie`}</div>
+      <div class="gauge" data-scale="${key}" tabindex="0" role="slider" aria-label="${scale.label}: left and right arrows move your name" aria-valuemin="1" aria-valuemax="5">${gaugeSvg(scale.steps)}${chips}</div>
+      <div class="ends"><span>${scale.steps[0][1]}</span><span>${scale.steps[4][1]}</span></div></section>`;
+  }).join("")}</div>`;
 
   const actions = Object.entries(state.actions || {}).map(([id, a]) => ({ id, ...a }))
     .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-  const actionsHtml = phase.key === "discuss" ? `
-    <div class="actions-panel">
-      <h3>Action items</h3>
-      <form class="add" id="addaction">
-        <input maxlength="300" placeholder="Write an action item (no names needed)…" data-draft="__action">
+  // an action belongs to a topic if it was written on any card of that group
+  const actionsOf = (r) => { const ids = new Set(membersOf(r).map((c) => c.id)); return actions.filter((a) => ids.has(a.topic)); };
+  // editable while discussing a topic, read-only in the recap
+  const actionList = (list, editable) => `<ul>${list.map((a) => `<li>${esc(a.text)}${editable ? `
+    <button class="ghost small" data-act="edit-action" data-id="${a.id}" aria-label="Edit action item">✎</button>
+    <button class="ghost small" data-act="del-action" data-id="${a.id}" aria-label="Delete action item">×</button>` : ""}</li>`).join("")}</ul>`;
+  const actionsPanel = () => {
+    if (recap) {
+      const sections = topics.map((r, i) => ({ title: `Topic ${i + 1}: ${titleOf(r) || r.text}`, list: actionsOf(r) }));
+      const placed = new Set(sections.flatMap((x) => x.list.map((a) => a.id)));
+      sections.push({ title: "Other", list: actions.filter((a) => !placed.has(a.id)) });
+      return `<h3>All action items (${actions.length})</h3>${sections.filter((x) => x.list.length)
+        .map((x) => `<h4>${esc(x.title)}</h4>${actionList(x.list, false)}`).join("") || `<p class="note">No action items.</p>`}`;
+    }
+    const topic = topics[topicIdx];
+    return `<h3>Action items for this topic</h3>
+      <form class="add" id="addaction" data-topic="${topic.id}">
+        <input maxlength="300" placeholder="Write an action item (no names needed)…" data-draft="__action:${topic.id}">
         <button type="submit">Add</button>
-      </form>
-      <ul>${actions.map((a) => `<li>${esc(a.text)} <button class="ghost small" data-act="del-action" data-id="${a.id}">×</button></li>`).join("")}</ul>
-    </div>` : "";
+      </form>${actionList(actionsOf(topic), true)}`;
+  };
+  const actionsHtml = phase.key === "discuss" ? `<div class="actions-panel">${actionsPanel()}</div>` : "";
 
   let timerHtml = "";
   if (phase.key === "write" && m.minutes) {
@@ -285,7 +423,7 @@ function renderBoard() {
       timerHtml = `<div class="timer ${secondsLeft(end) <= 0 ? "expired" : ""}" data-timer="${end}">${timerText(end)}</div>`;
     } else {
       timerHtml = `<div class="timer">${isFac
-        ? `<button data-act="start-timer">▶ Start timer (${Number(m.minutes)} min)</button>`
+        ? `<button class="accent" data-act="start-timer">▶ Start timer (${Number(m.minutes)} min)</button>`
         : `Writing time: ${Number(m.minutes)} min. Waiting for the facilitator to start the timer.`}</div>`;
     }
   }
@@ -302,15 +440,15 @@ function renderBoard() {
           <button class="ghost" data-act="rename" title="Change the name shown on your new cards">You: ${esc(myName)}</button>
           <button class="ghost" data-act="copy">Copy link</button>
           <button class="ghost" data-act="home">Home</button>
-          ${isFac ? `<button class="ghost" data-act="back" ${phaseIdx === 0 ? "disabled" : ""}>◀ Back</button>
-            <button data-act="next" ${phaseIdx === PHASES.length - 1 ? "disabled" : ""}>Next phase ▶</button>
+          ${isFac ? `${phaseIdx > 0 ? `<button class="ghost" data-act="back">◀ Back</button>` : ""}
+            ${phaseIdx < PHASES.length - 1 ? `<button data-act="next">Next phase ▶</button>` : ""}
             <button class="danger" data-act="delete-board">Delete board</button>` : ""}
         </div>
       </div>
       <div class="steps">${PHASES.map((p, i) => `<span class="step ${i < phaseIdx ? "done" : ""} ${i === phaseIdx ? "current" : ""}">${p.label}</span>`).join("")}</div>
       <div class="hint">${esc(phase.help)}${phase.key === "vote" ? ` Votes left: <b>${Math.max(0, maxVotes - used)}</b> of ${maxVotes}` : ""}</div>
       ${timerHtml}
-      ${phase.key === "discuss" ? topicHtml() : `<div class="cols">${cols.map(colHtml).join("")}</div>`}
+      ${phase.key === "mood" ? checkinHtml() : phase.key === "discuss" ? topicHtml() : `<div class="cols">${cols.map(colHtml).join("")}</div>`}
       ${actionsHtml}
       <p class="note">${isFac ? "You are the facilitator of this board. " : ""}Cards show their author's name from the Group phase on. Votes stay anonymous. Boards are deleted automatically after ${RETENTION_DAYS} days.</p>
     </div>`;
@@ -349,9 +487,9 @@ $app.addEventListener("submit", async (e) => {
     const inp = f.querySelector("input");
     const text = inp.value.trim();
     if (!text) return;
-    drafts.__action = "";
+    drafts[inp.dataset.draft] = "";
     inp.value = "";
-    await push(ref(db, `boards/${boardId}/actions`), { text, createdAt: Date.now() });
+    await push(ref(db, `boards/${boardId}/actions`), { text, topic: f.dataset.topic, createdAt: Date.now() });
   }
 });
 
@@ -374,7 +512,11 @@ $app.addEventListener("click", async (e) => {
     case "home": location.hash = "#/"; break;
     case "rename": {
       const name = prompt("Your name (shown on the cards you write from now on):", myName);
-      if (name && name.trim()) { saveName(name); renderBoard(); }
+      if (name && name.trim()) {
+        saveName(name);
+        if (state.checkin?.[uid]) await update(ref(db, `${base}/checkin/${uid}`), { name: myName });
+        renderBoard();
+      }
       break;
     }
     case "next": case "back": {
@@ -391,9 +533,26 @@ $app.addEventListener("click", async (e) => {
       }
       break;
     case "del-card": await remove(ref(db, `${base}/cards/${id}`)); await remove(ref(db, `${base}/votes/${id}`)).catch(() => {}); break;
+    case "name-topic": {
+      // id is the group's first card
+      const members = [id, ...Object.keys(state.cards || {}).filter((k) => state.cards[k].group === id)];
+      const current = members.map((k) => state.meta.titles?.[k]).find(Boolean) || "";
+      const answer = prompt("Name this topic (leave empty to remove the name):", current);
+      if (answer === null) break;
+      const names = Object.fromEntries(members.map((k) => [k, null]));
+      if (answer.trim()) names[id] = answer.trim().slice(0, 80);
+      await update(ref(db, `${base}/meta/titles`), names);
+      break;
+    }
+    case "edit-action": {
+      const text = prompt("Edit action item:", state.actions?.[id]?.text || "")?.trim().slice(0, 300);
+      if (text && state.actions?.[id]) await update(ref(db, `${base}/actions/${id}`), { text });
+      break;
+    }
     case "del-action": await remove(ref(db, `${base}/actions/${id}`)); break;
     case "ungroup": await remove(ref(db, `${base}/cards/${id}/group`)); break;
     case "topic": await update(ref(db, `${base}/meta`), { topic: Number(btn.dataset.to) }); break;
+    case "export": exportMarkdown(); break;
     case "start-timer":
       await update(ref(db, `${base}/meta`), { writeEndsAt: Date.now() + clockOffset + state.meta.minutes * 60000 });
       break;
@@ -401,17 +560,58 @@ $app.addEventListener("click", async (e) => {
       // id is the group's first card; points may sit on any member if the board was regrouped
       const pts = (cid) => Number(state.votes?.[cid]?.[uid] || 0);
       if (Number(btn.dataset.delta) > 0) {
+        const max = state.meta.votes || DEFAULT_VOTES;
+        const spent = Object.values(state.votes || {}).reduce((s, v) => s + Number(v[uid] || 0), 0);
+        if (spent >= max) { notify("No votes left. Remove one first."); break; }
         await set(ref(db, `${base}/votes/${id}/${uid}`), pts(id) + 1);
         break;
       }
       const cid = [id, ...Object.keys(state.cards || {}).filter((k) => state.cards[k].group === id)].find(pts);
-      if (!cid) break;
+      if (!cid) { notify("You have no vote on this group."); break; }
       const mine = ref(db, `${base}/votes/${cid}/${uid}`);
       if (pts(cid) > 1) await set(mine, pts(cid) - 1);
       else await remove(mine);
       break;
     }
   }
+});
+
+/* check-in: drag your own name, click a spot, or use the arrow keys */
+
+const place = (scale, p) => update(ref(db, `boards/${boardId}/checkin/${uid}`), { name: myName, [scale]: p });
+function pointIn(gauge, e) {
+  const box = gauge.getBoundingClientRect();
+  return clampToGauge((e.clientX - box.left) / box.width * GAUGE.w, (e.clientY - box.top) / box.height * GAUGE.h);
+}
+let draggingMe = false;
+$app.addEventListener("dragstart", (e) => {
+  if (!e.target.closest?.(".chip.me")) return;
+  draggingMe = true;
+  e.dataTransfer.setData("text/plain", "me");
+});
+$app.addEventListener("dragover", (e) => { if (draggingMe && e.target.closest(".gauge")) e.preventDefault(); });
+$app.addEventListener("dragend", () => { draggingMe = false; });
+$app.addEventListener("drop", async (e) => {
+  const gauge = draggingMe && e.target.closest(".gauge");
+  draggingMe = false;
+  if (!gauge) return;
+  e.preventDefault();
+  await place(gauge.dataset.scale, pointIn(gauge, e));
+});
+$app.addEventListener("click", async (e) => {
+  const gauge = e.target.closest(".gauge");
+  if (gauge) await place(gauge.dataset.scale, pointIn(gauge, e));
+});
+$app.addEventListener("keydown", async (e) => {
+  const step = { ArrowLeft: -0.25, ArrowRight: 0.25 }[e.key];
+  if (!step || !e.target.classList?.contains("gauge")) return;
+  e.preventDefault();
+  const scale = e.target.dataset.scale;
+  const current = state.checkin?.[uid]?.[scale];
+  const value = Math.min(5, Math.max(1, (current ? gaugeValue(current) : 3) + step));
+  const angle = Math.PI * (1 - (value - 1) / 4);
+  await place(scale, clampToGauge(GAUGE.cx + Math.cos(angle) * GAUGE.r * 0.5, GAUGE.cy - Math.sin(angle) * GAUGE.r * 0.5));
+  $app.querySelector(`.gauge[data-scale="${scale}"]`)?.focus();
 });
 
 /* drag & drop grouping */
