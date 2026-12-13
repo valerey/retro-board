@@ -34,11 +34,40 @@ function clampToGauge(x, y) {
 function gaugeSvg(steps) {
   const at = (deg, r) => `${(GAUGE.cx - r * Math.cos(deg * Math.PI / 180)).toFixed(1)} ${(GAUGE.cy - r * Math.sin(deg * Math.PI / 180)).toFixed(1)}`;
   return `<svg viewBox="0 0 ${GAUGE.w} ${GAUGE.h}" aria-hidden="true">${steps.map(([icon, label], i) => {
-    const [x, y] = at(i * 36 + 18, GAUGE.r * 0.8).split(" ");
+    const [x, y] = at(i * 36 + 18, GAUGE.r * 0.87).split(" ");
     return `<g><title>${label}</title><path class="slice s${i + 1}" d="M ${GAUGE.cx} ${GAUGE.cy} L ${at(i * 36, GAUGE.r)} A ${GAUGE.r} ${GAUGE.r} 0 0 1 ${at((i + 1) * 36, GAUGE.r)} Z"/>
       <text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${icon}</text></g>`;
   }).join("")}</svg>`;
 }
+// with many people names would cover each other: move them for display only, mostly along the
+// radius (distance does not count), at worst with a small turn; the stored point is unchanged
+function declutter() {
+  document.querySelectorAll(".gauge").forEach((gauge) => {
+    const k = gauge.getBoundingClientRect().width / GAUGE.w;
+    if (!k) return;
+    const taken = [];
+    gauge.querySelectorAll(".chip").forEach((chip) => {
+      const x = Number(chip.dataset.x), y = Number(chip.dataset.y);
+      const angle = Math.atan2(Math.max(0, GAUGE.cy - y), x - GAUGE.cx);
+      const radius = Math.hypot(x - GAUGE.cx, y - GAUGE.cy);
+      const w = chip.offsetWidth / k + 1, h = chip.offsetHeight / k + 1;
+      let spot = { x, y };
+      search: for (const turn of [0, 0.06, -0.06, 0.12, -0.12, 0.18, -0.18]) {
+        for (let i = 0; i <= 24; i++) {
+          const r = radius + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * h * 0.8;
+          const a = angle + turn;
+          const p = { x: GAUGE.cx + Math.cos(a) * r, y: GAUGE.cy - Math.sin(a) * r };
+          if (r < 20 || r > GAUGE.r || p.y > GAUGE.cy) continue;
+          if (taken.every((t) => Math.abs(t.x - p.x) >= (t.w + w) / 2 || Math.abs(t.y - p.y) >= (t.h + h) / 2)) { spot = p; break search; }
+        }
+      }
+      taken.push({ ...spot, w, h });
+      chip.style.left = `${(spot.x / GAUGE.w) * 100}%`;
+      chip.style.top = `${(spot.y / GAUGE.h) * 100}%`;
+    });
+  });
+}
+window.addEventListener("resize", declutter);
 const scalesOf = (meta) => String(meta.scales || "mood").split(",").filter((k) => SCALES[k]);
 function checkinStats(data, key) {
   const values = Object.values(data || {}).filter((v) => v[key]).map((v) => gaugeValue(v[key]));
@@ -106,6 +135,9 @@ function exportMarkdown() {
   const out = [`# ${line(state.meta.name)}`, "", new Date(state.meta.createdAt).toLocaleDateString("en-GB"), "", "## Action items", ""];
   const stats = scalesOf(state.meta).map((key) => [SCALES[key].label, checkinStats(state.checkin, key)]).filter(([, st]) => st);
   if (stats.length) out.splice(3, 0, "", "## Check-in", "", ...stats.map(([label, st]) => `- ${label}: ${st.average} out of 5 (${st.n} ${st.n === 1 ? "answer" : "answers"})`));
+  const topicOf = (a) => cards.filter((c) => !isChild(c)).find((r) => members(r).some((c) => c.id === a.topic));
+  const actionLine = (a) => `- [ ] ${line(a.text)}${topicOf(a) ? ` (topic: ${line(titleOf(topicOf(a)) || topicOf(a).text)})` : ""}`;
+  out.push(...(actions.length ? actions.map(actionLine) : ["None."]), "", "## Topics by votes");
   cards.filter((c) => !isChild(c)).sort((a, b) => points(b) - points(a)).forEach((r, i) => {
     out.push("", `### ${i + 1}. ${titleOf(r) ? `${line(titleOf(r))}, ` : ""}${points(r)} ${points(r) === 1 ? "vote" : "votes"}`, "",
       ...members(r).map((c) => `- [${c.col}] ${line(c.text)} (${line(c.author || "Anonymous")})`));
@@ -382,7 +414,7 @@ function renderBoard() {
   }).filter(Boolean).join(" · ");
   const checkinHtml = () => `<div class="gauges">${scalesOf(m).map((key) => {
     const scale = SCALES[key];
-    const chips = people.filter((x) => x[key]).map((x) => `<span class="chip ${x.id === uid ? "me" : ""}" ${x.id === uid ? `draggable="true"` : ""}
+    const chips = people.filter((x) => x[key]).map((x) => `<span class="chip ${x.id === uid ? "me" : ""}" ${x.id === uid ? `draggable="true"` : ""} title="${esc(x.name)}" data-x="${Number(x[key].x)}" data-y="${Number(x[key].y)}"
       style="left:${(x[key].x / GAUGE.w * 100).toFixed(2)}%;top:${(x[key].y / GAUGE.h * 100).toFixed(2)}%">${esc(x.name)}</span>`).join("");
     const placed = people.some((x) => x.id === uid && x[key]);
     return `<section class="gaugebox"><h3>${scale.label}</h3>
@@ -453,6 +485,7 @@ function renderBoard() {
       <p class="note">${isFac ? "You are the facilitator of this board. " : ""}Cards show their author's name from the Group phase on. Votes stay anonymous. Boards are deleted automatically after ${RETENTION_DAYS} days.</p>
     </div>`;
 
+  declutter();
   $app.querySelectorAll("[data-draft]").forEach((el) => {
     if (drafts[el.dataset.draft]) el.value = drafts[el.dataset.draft];
     if (el.dataset.draft === activeDraft) {
@@ -527,8 +560,14 @@ $app.addEventListener("click", async (e) => {
     }
     case "delete-board":
       if (confirm("Delete this board for everyone, right now?")) {
-        await remove(ref(db, base));
-        await remove(ref(db, `index/${boardId}`));
+        const id = boardId;
+        try {
+          await remove(ref(db, base));
+        } catch (err) {
+          notify(`Could not delete the board: ${err.message}`);
+          break;
+        }
+        await remove(ref(db, `index/${id}`)).catch(() => {});
         location.hash = "#/";
       }
       break;

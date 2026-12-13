@@ -146,17 +146,17 @@ input, select, textarea {
 
 /* Discuss and recap */
 .gauges { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; }
-.gaugebox { flex: 1 1 360px; max-width: 520px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-panel); padding: 16px; }
+.gaugebox { flex: 1 1 100%; max-width: 1000px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-panel); padding: 16px; }
 .gaugebox h3 { margin: 0 0 8px; }
 .tray { text-align: center; min-height: 32px; margin-bottom: 8px; color: var(--muted); }
 .gauge { position: relative; cursor: pointer; }
 .gauge svg { display: block; width: 100%; height: auto; }
-.gauge text { font-size: 30px; }
+.gauge text { font-size: 17px; }
 .slice { stroke: var(--panel); stroke-width: 2; opacity: .55; }
 .s1 { fill: #2b5cd1; } .s2 { fill: #7fd2cd; } .s3 { fill: #abf459; } .s4 { fill: #ffc45c; } .s5 { fill: #ee0e4a; }
 .ends { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; }
 .chip { padding: 2px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); font-weight: 600; white-space: nowrap; }
-.gauge .chip { position: absolute; transform: translate(-50%, -50%); }
+.gauge .chip { position: absolute; transform: translate(-50%, -50%); font-size: 11px; line-height: 16px; padding: 0 6px; max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
 .chip.me { background: var(--accent); border-color: var(--accent); color: var(--on-accent); cursor: grab; }
 .checks { display: flex; gap: 16px; flex-wrap: wrap; }
 .home .checks label { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 400; }

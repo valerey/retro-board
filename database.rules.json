@@ -3,14 +3,14 @@
     "index": {
       ".read": "auth != null",
       "$id": {
-        ".write": "auth != null && (!data.exists() || data.val() < now - 259200000)",
+        ".write": "auth != null && (!data.exists() || data.val() < now - 259200000 || (!newData.exists() && !root.child('boards').child($id).exists()))",
         ".validate": "!newData.exists() || newData.isNumber()"
       }
     },
     "boards": {
       "$id": {
         ".read": "auth != null",
-        ".write": "auth != null && data.exists() && data.child('meta/createdAt').val() < now - 259200000",
+        ".write": "auth != null && data.exists() && (data.child('meta/createdAt').val() < now - 259200000 || (!newData.exists() && data.child('meta/facilitator').val() === auth.uid))",
         "meta": {
           ".write": "auth != null && (!data.exists() || data.child('facilitator').val() === auth.uid)",
           ".validate": "newData.hasChildren(['name', 'template', 'phase', 'facilitator', 'createdAt'])",
