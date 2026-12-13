@@ -152,7 +152,7 @@ input, select, textarea {
 .tray { text-align: center; min-height: 32px; margin-bottom: 8px; color: var(--muted); }
 .gauge { position: relative; cursor: pointer; }
 .gauge svg { display: block; width: 100%; height: auto; }
-.gauge text { font-size: 17px; }
+.gauge text { font-size: 22px; }
 .slice { stroke: var(--panel); stroke-width: 2; opacity: .55; }
 .s1 { fill: #2b5cd1; } .s2 { fill: #7fd2cd; } .s3 { fill: #abf459; } .s4 { fill: #ffc45c; } .s5 { fill: #ee0e4a; }
 /* on the dark panel a translucent slice looks dull: full strength there */

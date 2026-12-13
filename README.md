@@ -13,6 +13,8 @@ Bacheca di retrospettiva in HTML + JavaScript puri (nessuna build), con Firebase
 - Ogni action item appartiene al topic in cui è scritto; a fine discussione il recap li mostra tutti, divisi per topic; il facilitatore può scaricarlo in Markdown (azioni, gruppi, voti, carte con nome)
 - Le bacheche si cancellano da sole dopo 3 giorni (o subito, con "Delete board")
 - Tema chiaro e scuro: segue il sistema, con un pulsante per cambiarlo
+- Password facoltativa per bacheca: chi entra ha bisogno di link e password
+- Durante la scrittura ogni colonna ha una breve spiegazione di cosa metterci
 - Interfaccia in inglese
 
 ## Setup (una volta sola, ~10 minuti)
@@ -44,7 +46,11 @@ più vecchie di `RETENTION_DAYS` (`firebase-config.js`). Se cambi i giorni, aggi
 - **Carte nascoste nella fase Write**: sono nascoste dall'interfaccia, non cifrate; un utente tecnico potrebbe leggerle dal database.
 - **Rete aziendale**: Firebase usa WebSocket (con ripiego su long polling). Se l'azienda blocca `*.firebaseio.com`
   o `*.googleapis.com`, l'app non si connette. Provala dalla rete aziendale prima di fidarti.
-- Chiunque abbia il link di una bacheca può entrare: non condividerlo fuori dal team.
+- **Accesso**: senza password, chiunque abbia il link di una bacheca può entrare. Con la password servono entrambi:
+  la posizione della bacheca nel database si ricava da link e password insieme. Chi ha il link può però tentare password
+  una dopo l'altra (non c'è un blocco dopo N errori), quindi sceglila non banale e mandala separata dal link. Non si può
+  cambiare né recuperare, non cifra i dati, e il browser ricorda l'accesso fatto.
+- L'elenco delle bacheche nel database si può leggere solo per quelle scadute (serve alla pulizia).
 
 ## Provarla in locale
 

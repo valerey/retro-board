@@ -19,7 +19,11 @@ const SCALES = {
   energy:   { label: "Energy",   steps: [["😴", "Empty"], ["🥱", "Tired"], ["😐", "OK"], ["😃", "Lively"], ["😎", "Charged"]] },
   workload: { label: "Workload", steps: [["😌", "Light"], ["🙂", "Easy"], ["😐", "Balanced"], ["😓", "Heavy"], ["🤯", "Too much"]] }
 };
-const GAUGE = { w: 400, h: 220, cx: 200, cy: 205, r: 195 };
+const GAUGE = { cx: 200, cy: 205, r: 195 };
+// drawn area, larger than the pie so that the icons sit outside it and the names get the whole pie
+const VIEW = { x: -20, y: -30, w: 440, h: 250 };
+const leftPct = (x) => ((x - VIEW.x) / VIEW.w) * 100;
+const topPct = (y) => ((y - VIEW.y) / VIEW.h) * 100;
 
 // a point of the half pie is stored as x, y in viewBox units; only its angle gives the value (1 to 5)
 function gaugeValue(p) {
@@ -33,8 +37,8 @@ function clampToGauge(x, y) {
 }
 function gaugeSvg(steps) {
   const at = (deg, r) => `${(GAUGE.cx - r * Math.cos(deg * Math.PI / 180)).toFixed(1)} ${(GAUGE.cy - r * Math.sin(deg * Math.PI / 180)).toFixed(1)}`;
-  return `<svg viewBox="0 0 ${GAUGE.w} ${GAUGE.h}" aria-hidden="true">${steps.map(([icon, label], i) => {
-    const [x, y] = at(i * 36 + 18, GAUGE.r * 0.87).split(" ");
+  return `<svg viewBox="${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}" aria-hidden="true">${steps.map(([icon, label], i) => {
+    const [x, y] = at(i * 36 + 18, GAUGE.r + 18).split(" ");
     return `<g><title>${label}</title><path class="slice s${i + 1}" d="M ${GAUGE.cx} ${GAUGE.cy} L ${at(i * 36, GAUGE.r)} A ${GAUGE.r} ${GAUGE.r} 0 0 1 ${at((i + 1) * 36, GAUGE.r)} Z"/>
       <text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${icon}</text></g>`;
   }).join("")}</svg>`;
@@ -43,7 +47,7 @@ function gaugeSvg(steps) {
 // radius (distance does not count), at worst with a small turn; the stored point is unchanged
 function declutter() {
   document.querySelectorAll(".gauge").forEach((gauge) => {
-    const k = gauge.getBoundingClientRect().width / GAUGE.w;
+    const k = gauge.getBoundingClientRect().width / VIEW.w;
     if (!k) return;
     const taken = [];
     gauge.querySelectorAll(".chip").forEach((chip) => {
@@ -62,8 +66,8 @@ function declutter() {
         }
       }
       taken.push({ ...spot, w, h });
-      chip.style.left = `${(spot.x / GAUGE.w) * 100}%`;
-      chip.style.top = `${(spot.y / GAUGE.h) * 100}%`;
+      chip.style.left = `${leftPct(spot.x)}%`;
+      chip.style.top = `${topPct(spot.y)}%`;
     });
   });
 }
@@ -107,6 +111,30 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => (
 ));
 
 let db, uid = null, boardId = null, unsub = null, state = null;
+// boardId is the database key; linkPath is what the URL shows: "b/<id>", or "p/<id>" for a
+// board with a password, whose key can only be derived from the id and the password together
+let linkPath = null;
+const boardKeys = {};
+
+const toHex = (bytes) => Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
+async function passwordKey(id, password) {
+  const enc = new TextEncoder();
+  const material = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: enc.encode(`retro-board:${id}`), iterations: 200000 }, material, 128);
+  return `p${toHex(bits)}`;
+}
+function savedKey(id) {
+  try { return boardKeys[id] || localStorage.getItem(`retro.key.${id}`); } catch (_) { return boardKeys[id]; }
+}
+function saveKey(id, key) {
+  boardKeys[id] = key;
+  try { localStorage.setItem(`retro.key.${id}`, key); } catch (_) { /* storage unavailable */ }
+}
+function forgetKey(id) {
+  delete boardKeys[id];
+  try { localStorage.removeItem(`retro.key.${id}`); } catch (_) { /* storage unavailable */ }
+}
 let myName = (() => { try { return localStorage.getItem("retro.name") || ""; } catch (_) { return ""; } })();
 const MAX_NAME = 40;
 
@@ -211,7 +239,8 @@ async function init() {
 
 // Anyone opening the app deletes boards older than RETENTION_DAYS.
 async function cleanupExpired() {
-  const cutoff = Date.now() - RETENTION_DAYS * 86400000;
+  // the rules only allow listing expired boards; the extra hour absorbs a fast local clock
+  const cutoff = Date.now() - RETENTION_DAYS * 86400000 - 3600000;
   const snap = await get(query(ref(db, "index"), orderByValue(), endAt(cutoff)));
   const ids = [];
   snap.forEach((c) => { ids.push(c.key); });
@@ -226,13 +255,17 @@ async function cleanupExpired() {
 function route() {
   if (unsub) { unsub(); unsub = null; }
   state = null;
-  const m = location.hash.match(/^#\/b\/([A-Za-z0-9_-]+)$/);
+  const m = location.hash.match(/^#\/([bp])\/([A-Za-z0-9_-]+)$/);
   if (!m) { boardId = null; renderHome(); return; }
-  boardId = m[1];
+  const [, kind, id] = m;
+  linkPath = `${kind}/${id}`;
+  boardId = kind === "p" ? savedKey(id) : id;
+  if (!boardId) { renderPassword(id); return; }
   $app.innerHTML = `<p class="loading">Loading board…</p>`;
   unsub = onValue(ref(db, `boards/${boardId}`), (snap) => {
     const v = snap.val();
     if (!v || !v.meta) {
+      if (kind === "p") { forgetKey(id); renderPassword(id, "Wrong password, or the board was deleted or has expired."); return; }
       $app.innerHTML = `<div class="err">Board not found, or it has expired.<br><br><a href="#/">Back to start</a></div>`;
       return;
     }
@@ -240,6 +273,26 @@ function route() {
     renderBoard();
   }, (err) => {
     $app.innerHTML = `<div class="err">Cannot read this board: ${esc(err.message)}</div>`;
+  });
+}
+
+function renderPassword(id, error = "") {
+  $app.innerHTML = `
+    <div class="home">
+      <h1>Retro Board</h1>
+      <form id="unlock">
+        <label for="pw">Board password</label>
+        <input id="pw" type="password" maxlength="100" required autocomplete="off">
+        ${error ? `<div class="err">${esc(error)}</div>` : ""}
+        <div class="row"><button type="submit" class="accent">Open board</button></div>
+      </form>
+    </div>`;
+  $app.querySelector("#unlock").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const password = $app.querySelector("#pw").value.trim();
+    if (!password) return;
+    saveKey(id, await passwordKey(id, password));
+    route();
   });
 }
 
@@ -272,12 +325,14 @@ function renderHome() {
         <input id="minutes" type="number" min="1" max="60" value="${DEFAULT_MINUTES}" required>
         <label for="maxvotes">Votes per person</label>
         <input id="maxvotes" type="number" min="1" max="20" value="${DEFAULT_VOTES}" required>
+        <label for="password">Password (optional, at least 6 characters)</label>
+        <input id="password" type="text" maxlength="100" autocomplete="off" placeholder="Share it separately from the link">
         <label>Check-in scales</label>
         <div class="checks">${Object.entries(SCALES).map(([k, sc]) => `<label><input type="checkbox" name="scale" value="${k}" ${k === "mood" ? "checked" : ""}> ${sc.label}</label>`).join("")}</div>
         <div class="row"><button type="submit" class="accent">Create board</button></div>
       </form>
       ${recent.length ? `<div class="recent"><b>Recent on this device</b>
-        ${recent.map((b) => `<a href="#/b/${esc(b.id)}">${esc(b.name)}</a>`).join("")}</div>` : ""}
+        ${recent.map((b) => `<a href="#/${esc(b.id.includes("/") ? b.id : `b/${b.id}`)}">${esc(b.name)}</a>`).join("")}</div>` : ""}
       <p class="note">Boards are deleted automatically after ${RETENTION_DAYS} days.</p>
     </div>`;
   $app.querySelector("#create").addEventListener("submit", async (e) => {
@@ -289,8 +344,10 @@ function renderHome() {
     const votes = Number($app.querySelector("#maxvotes").value);
     const scales = [...$app.querySelectorAll("input[name=scale]:checked")].map((el) => el.value).join(",");
     if (!scales) { notify("Pick at least one check-in scale."); return; }
-    const bytes = crypto.getRandomValues(new Uint8Array(9));
-    const id = Array.from(bytes, (b) => b.toString(36).padStart(2, "0")).join("").slice(0, 12);
+    const password = $app.querySelector("#password").value.trim();
+    if (password && password.length < 6) { notify("Use at least 6 characters for the password."); return; }
+    const id = toHex(crypto.getRandomValues(new Uint8Array(16)));
+    const path = `${password ? "p" : "b"}/${id}`;
     const createdAt = Date.now();
     const btn = e.target.querySelector("button[type=submit]");
     const form = e.target;
@@ -299,8 +356,10 @@ function renderHome() {
     form.querySelector(".err")?.remove();
     btn.textContent = "Creating…";
     try {
-      await set(ref(db, `boards/${id}/meta`), { name, template, minutes, votes, scales, phase: "mood", facilitator: uid, createdAt });
-      await set(ref(db, `index/${id}`), createdAt);
+      const key = password ? await passwordKey(id, password) : id;
+      if (password) saveKey(id, key);
+      await set(ref(db, `boards/${key}/meta`), { name, template, minutes, votes, scales, phase: "mood", facilitator: uid, createdAt });
+      await set(ref(db, `index/${key}`), createdAt);
     } catch (err) {
       delete form.dataset.busy;
       btn.textContent = "Create board";
@@ -311,8 +370,8 @@ function renderHome() {
         `<div class="err"><b>Could not create the board.</b><br>${esc(err.message)}<br>${hint}</div>`);
       return;
     }
-    rememberBoard(id, name);
-    location.hash = `#/b/${id}`;
+    rememberBoard(path, name);
+    location.hash = `#/${path}`;
   });
 }
 
@@ -339,7 +398,7 @@ function renderBoard() {
   const phaseIdx = Math.max(0, PHASES.findIndex((p) => p.key === m.phase));
   const phase = PHASES[phaseIdx];
   const cols = (TEMPLATES[m.template] || TEMPLATES.ssc).cols;
-  rememberBoard(boardId, m.name);
+  rememberBoard(linkPath, m.name);
 
   const cards = Object.entries(state.cards || {}).map(([id, c]) => ({ id, ...c }));
   const byId = new Map(cards.map((c) => [c.id, c]));
@@ -432,7 +491,7 @@ function renderBoard() {
   const checkinHtml = () => `<div class="gauges">${scalesOf(m).map((key) => {
     const scale = SCALES[key];
     const chips = people.filter((x) => x[key]).map((x) => `<span class="chip ${x.id === uid ? "me" : ""}" ${x.id === uid ? `draggable="true"` : ""} title="${esc(x.name)}" data-x="${Number(x[key].x)}" data-y="${Number(x[key].y)}"
-      style="left:${(x[key].x / GAUGE.w * 100).toFixed(2)}%;top:${(x[key].y / GAUGE.h * 100).toFixed(2)}%">${esc(x.name)}</span>`).join("");
+      style="left:${leftPct(x[key].x).toFixed(2)}%;top:${topPct(x[key].y).toFixed(2)}%">${esc(x.name)}</span>`).join("");
     const placed = people.some((x) => x.id === uid && x[key]);
     return `<section class="gaugebox"><h3>${scale.label}</h3>
       <div class="tray">${placed ? "" : `<span class="chip me" draggable="true">${esc(myName)}</span> ← drag your name onto the pie`}</div>
@@ -637,7 +696,7 @@ $app.addEventListener("click", async (e) => {
 const place = (scale, p) => update(ref(db, `boards/${boardId}/checkin/${uid}`), { name: myName, [scale]: p });
 function pointIn(gauge, e) {
   const box = gauge.getBoundingClientRect();
-  return clampToGauge((e.clientX - box.left) / box.width * GAUGE.w, (e.clientY - box.top) / box.height * GAUGE.h);
+  return clampToGauge(VIEW.x + (e.clientX - box.left) / box.width * VIEW.w, VIEW.y + (e.clientY - box.top) / box.height * VIEW.h);
 }
 let draggingMe = false;
 $app.addEventListener("dragstart", (e) => {

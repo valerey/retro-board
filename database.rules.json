@@ -1,7 +1,8 @@
 {
   "rules": {
     "index": {
-      ".read": "auth != null",
+      ".read": "auth != null && query.orderByValue && query.endAt != null && query.endAt <= now - 259200000",
+      ".indexOn": ".value",
       "$id": {
         ".write": "auth != null && (!data.exists() || data.val() < now - 259200000 || (!newData.exists() && !root.child('boards').child($id).exists()))",
         ".validate": "!newData.exists() || newData.isNumber()"
