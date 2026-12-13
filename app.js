@@ -15,11 +15,11 @@ const TEMPLATES = {
 const PHASES = [
   { key: "write",   label: "1. Write",   help: "Write your cards. Other people's cards stay hidden until the facilitator moves on." },
   { key: "group",   label: "2. Group",   help: "Drag a card onto another one to group similar topics. Drag a card out to a column background to ungroup." },
-  { key: "vote",    label: "3. Vote",    help: "You have 3 votes. Vote for the groups that matter most to you (click again to remove)." },
+  { key: "vote",    label: "3. Vote",    help: "Spread your votes across groups or put several on the same one." },
   { key: "discuss", label: "4. Discuss", help: "One topic at a time, most voted first. The facilitator moves to the next one. Write down action items." }
 ];
 
-const MAX_VOTES = 3;
+const DEFAULT_VOTES = 3, DEFAULT_MINUTES = 5;
 const $app = document.getElementById("app");
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => (
@@ -35,6 +35,20 @@ function saveName(name) {
   try { localStorage.setItem("retro.name", myName); } catch (_) { /* storage unavailable */ }
 }
 const drafts = {};
+let clockOffset = 0; // server time minus this device's time, so everyone sees the same countdown
+
+const secondsLeft = (end) => Math.ceil((end - (Date.now() + clockOffset)) / 1000);
+function timerText(end) {
+  const s = secondsLeft(end);
+  return s > 0 ? `⏱ ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} left` : "⏱ Time's up";
+}
+// only the timer is redrawn, so typing is not interrupted
+setInterval(() => {
+  const el = $app.querySelector("[data-timer]");
+  if (!el) return;
+  el.textContent = timerText(Number(el.dataset.timer));
+  el.classList.toggle("expired", secondsLeft(Number(el.dataset.timer)) <= 0);
+}, 500);
 
 /* ---------- startup ---------- */
 
@@ -55,6 +69,7 @@ async function init() {
       <code>*.firebaseio.com</code> and <code>*.googleapis.com</code>.</div>`;
     return;
   }
+  onValue(ref(db, ".info/serverTimeOffset"), (snap) => { clockOffset = snap.val() || 0; });
   cleanupExpired().catch(() => {});
   window.addEventListener("hashchange", route);
   route();
@@ -119,6 +134,10 @@ function renderHome() {
         <select id="tpl">
           ${Object.entries(TEMPLATES).map(([k, t]) => `<option value="${k}">${esc(t.label)}</option>`).join("")}
         </select>
+        <label for="minutes">Writing time (minutes)</label>
+        <input id="minutes" type="number" min="1" max="60" value="${DEFAULT_MINUTES}" required>
+        <label for="maxvotes">Votes per person</label>
+        <input id="maxvotes" type="number" min="1" max="20" value="${DEFAULT_VOTES}" required>
         <div class="row"><button type="submit">Create board</button></div>
       </form>
       ${recent.length ? `<div class="recent"><b>Recent on this device</b>
@@ -130,6 +149,8 @@ function renderHome() {
     const name = $app.querySelector("#name").value.trim();
     const template = $app.querySelector("#tpl").value;
     if (!name) return;
+    const minutes = Number($app.querySelector("#minutes").value);
+    const votes = Number($app.querySelector("#maxvotes").value);
     const bytes = crypto.getRandomValues(new Uint8Array(9));
     const id = Array.from(bytes, (b) => b.toString(36).padStart(2, "0")).join("").slice(0, 12);
     const createdAt = Date.now();
@@ -138,7 +159,7 @@ function renderHome() {
     form.querySelector(".err")?.remove();
     btn.disabled = true;
     try {
-      await set(ref(db, `boards/${id}/meta`), { name, template, phase: "write", facilitator: uid, createdAt });
+      await set(ref(db, `boards/${id}/meta`), { name, template, minutes, votes, phase: "write", facilitator: uid, createdAt });
       await set(ref(db, `index/${id}`), createdAt);
     } catch (err) {
       btn.disabled = false;
@@ -187,9 +208,12 @@ function renderBoard() {
   const rootOf = (c) => (grouped && c.group && byId.has(c.group) && !byId.get(c.group).group) ? c.group : null;
   const roots = cards.filter((c) => !rootOf(c));
   const childrenOf = (rid) => cards.filter((c) => rootOf(c) === rid);
-  // one vote per person per group; the union also keeps votes cast before a regroup
-  const voters = (r) => new Set([r, ...childrenOf(r.id)].flatMap((c) => Object.keys(votes[c.id] || {})));
-  const used = roots.filter((r) => voters(r).has(uid)).length;
+  // a person can put several points on the same group; sum over members keeps points cast before a regroup
+  const maxVotes = m.votes || DEFAULT_VOTES;
+  const membersOf = (r) => [r, ...childrenOf(r.id)];
+  const points = (r) => membersOf(r).reduce((s, c) => s + Object.values(votes[c.id] || {}).reduce((a, v) => a + Number(v), 0), 0);
+  const myPoints = (r) => membersOf(r).reduce((s, c) => s + Number(votes[c.id]?.[uid] || 0), 0);
+  const used = roots.reduce((s, r) => s + myPoints(r), 0);
 
   const cardHtml = (c) => {
     const mine = c.uid === uid;
@@ -213,9 +237,11 @@ function renderBoard() {
     const list = roots.filter((c) => c.col === name).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
     const body = list.map((r) => {
       const kids = childrenOf(r.id);
-      const on = voters(r).has(uid);
-      const vote = phase.key === "vote" ? `<button class="votebtn small groupvote ${on ? "on" : ""}" data-act="vote" data-id="${r.id}"
-        ${!on && used >= MAX_VOTES ? "disabled" : ""}>${on ? "Voted ✓" : "Vote"}</button>` : "";
+      const mine = myPoints(r);
+      const vote = phase.key === "vote" ? `<div class="groupvote">
+        <button class="votebtn small" data-act="vote" data-delta="-1" data-id="${r.id}" aria-label="Remove a vote" ${mine ? "" : "disabled"}>−</button>
+        <span>${mine} ${mine === 1 ? "vote" : "votes"} from you</span>
+        <button class="votebtn small ${mine ? "on" : ""}" data-act="vote" data-delta="1" data-id="${r.id}" aria-label="Add a vote" ${used >= maxVotes ? "disabled" : ""}>+</button></div>` : "";
       return `<div class="group ${kids.length ? "multi" : ""}"><div class="stack">${cardHtml(r)}${kids.map(cardHtml).join("")}</div>${vote}</div>`;
     }).join("");
     const form = phase.key === "write" ? `
@@ -228,7 +254,7 @@ function renderBoard() {
 
   // discussion shows one group at a time instead of the board
   const topicHtml = () => {
-    const topics = [...roots].sort((a, b) => voters(b).size - voters(a).size || (a.createdAt || 0) - (b.createdAt || 0));
+    const topics = [...roots].sort((a, b) => points(b) - points(a) || (a.createdAt || 0) - (b.createdAt || 0));
     if (!topics.length) return `<p class="note">No cards to discuss.</p>`;
     const t = Math.min(Math.max(0, m.topic || 0), topics.length - 1);
     const items = [topics[t], ...childrenOf(topics[t].id)].map((c) => `<div class="card">${esc(c.text)}<div class="meta"><span class="author">${esc(c.author || "Anonymous")}</span><span class="author">${esc(c.col)}</span></div></div>`);
@@ -236,7 +262,7 @@ function renderBoard() {
       <button class="ghost" data-act="topic" data-to="${t - 1}" ${t === 0 ? "disabled" : ""}>◀ Previous topic</button>
       <button data-act="topic" data-to="${t + 1}" ${t === topics.length - 1 ? "disabled" : ""}>Next topic ▶</button></div>` : "";
     return `<section class="topic">
-      <div class="topichead"><b>Topic ${t + 1} of ${topics.length}</b><span class="total">${voters(topics[t]).size} ▲</span></div>
+      <div class="topichead"><b>Topic ${t + 1} of ${topics.length}</b><span class="total">${points(topics[t])} ▲</span></div>
       <div class="stack">${items.join("")}</div>${nav}</section>`;
   };
 
@@ -251,6 +277,18 @@ function renderBoard() {
       </form>
       <ul>${actions.map((a) => `<li>${esc(a.text)} <button class="ghost small" data-act="del-action" data-id="${a.id}">×</button></li>`).join("")}</ul>
     </div>` : "";
+
+  let timerHtml = "";
+  if (phase.key === "write" && m.minutes) {
+    if (m.writeEndsAt) {
+      const end = Number(m.writeEndsAt);
+      timerHtml = `<div class="timer ${secondsLeft(end) <= 0 ? "expired" : ""}" data-timer="${end}">${timerText(end)}</div>`;
+    } else {
+      timerHtml = `<div class="timer">${isFac
+        ? `<button data-act="start-timer">▶ Start timer (${Number(m.minutes)} min)</button>`
+        : `Writing time: ${Number(m.minutes)} min. Waiting for the facilitator to start the timer.`}</div>`;
+    }
+  }
 
   // keep typed text and focus across live re-renders
   const active = document.activeElement;
@@ -270,7 +308,8 @@ function renderBoard() {
         </div>
       </div>
       <div class="steps">${PHASES.map((p, i) => `<span class="step ${i < phaseIdx ? "done" : ""} ${i === phaseIdx ? "current" : ""}">${p.label}</span>`).join("")}</div>
-      <div class="hint">${esc(phase.help)}${phase.key === "vote" ? ` Votes left: <b>${MAX_VOTES - used}</b>` : ""}</div>
+      <div class="hint">${esc(phase.help)}${phase.key === "vote" ? ` Votes left: <b>${Math.max(0, maxVotes - used)}</b> of ${maxVotes}` : ""}</div>
+      ${timerHtml}
       ${phase.key === "discuss" ? topicHtml() : `<div class="cols">${cols.map(colHtml).join("")}</div>`}
       ${actionsHtml}
       <p class="note">${isFac ? "You are the facilitator of this board. " : ""}Cards show their author's name from the Group phase on. Votes stay anonymous. Boards are deleted automatically after ${RETENTION_DAYS} days.</p>
@@ -341,7 +380,7 @@ $app.addEventListener("click", async (e) => {
     case "next": case "back": {
       const i = PHASES.findIndex((p) => p.key === state.meta.phase);
       const j = btn.dataset.act === "next" ? i + 1 : i - 1;
-      if (PHASES[j]) await update(ref(db, `${base}/meta`), { phase: PHASES[j].key, topic: 0 });
+      if (PHASES[j]) await update(ref(db, `${base}/meta`), { phase: PHASES[j].key, topic: 0, writeEndsAt: null });
       break;
     }
     case "delete-board":
@@ -355,13 +394,21 @@ $app.addEventListener("click", async (e) => {
     case "del-action": await remove(ref(db, `${base}/actions/${id}`)); break;
     case "ungroup": await remove(ref(db, `${base}/cards/${id}/group`)); break;
     case "topic": await update(ref(db, `${base}/meta`), { topic: Number(btn.dataset.to) }); break;
+    case "start-timer":
+      await update(ref(db, `${base}/meta`), { writeEndsAt: Date.now() + clockOffset + state.meta.minutes * 60000 });
+      break;
     case "vote": {
-      // id is the group's first card; my vote may sit on any member if the board was regrouped
-      const mine = Object.entries(state.cards || {})
-        .filter(([cid, c]) => (cid === id || c.group === id) && state.votes?.[cid]?.[uid])
-        .map(([cid]) => cid);
-      if (mine.length) await Promise.all(mine.map((cid) => remove(ref(db, `${base}/votes/${cid}/${uid}`))));
-      else await set(ref(db, `${base}/votes/${id}/${uid}`), true);
+      // id is the group's first card; points may sit on any member if the board was regrouped
+      const pts = (cid) => Number(state.votes?.[cid]?.[uid] || 0);
+      if (Number(btn.dataset.delta) > 0) {
+        await set(ref(db, `${base}/votes/${id}/${uid}`), pts(id) + 1);
+        break;
+      }
+      const cid = [id, ...Object.keys(state.cards || {}).filter((k) => state.cards[k].group === id)].find(pts);
+      if (!cid) break;
+      const mine = ref(db, `${base}/votes/${cid}/${uid}`);
+      if (pts(cid) > 1) await set(mine, pts(cid) - 1);
+      else await remove(mine);
       break;
     }
   }

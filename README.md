@@ -5,8 +5,9 @@ Bacheca di retrospettiva in HTML + JavaScript puri (nessuna build), con Firebase
 - Fasi guidate dal facilitatore: Write → Group → Vote → Discuss
 - Le carte altrui restano nascoste finché il facilitatore non passa alla fase successiva
 - Ogni carta mostra il nome di chi l'ha scritta (dalla fase Group in poi); i voti restano anonimi
-- Raggruppamento con drag & drop, 3 voti a testa sui gruppi, action item senza nomi
+- Raggruppamento con drag & drop, voti sui gruppi (anche più di uno sullo stesso), action item senza nomi
 - In Discuss la bacheca sparisce: si vede un gruppo alla volta, dal più votato, e il facilitatore passa al successivo
+- Alla creazione il facilitatore sceglie i minuti per scrivere e i voti a testa; il timer parte quando lo avvia lui e alla scadenza non cambia fase da solo
 - Nessun export: le bacheche si cancellano da sole dopo 3 giorni (o subito, con "Delete board")
 - Interfaccia in inglese
 

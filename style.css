@@ -92,7 +92,10 @@ input, select, textarea {
 .votebtn { background: #fff; color: var(--accent); border: 1px solid var(--accent); }
 .votebtn.on { background: var(--accent); color: #fff; }
 .total { font-weight: 600; color: var(--good); }
-.groupvote { width: 100%; }
+.groupvote { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: .85em; }
+.groupvote button { min-width: 36px; }
+.timer { position: sticky; top: 8px; z-index: 1; text-align: center; font-size: 1.4em; font-weight: 700; background: var(--panel); border: 2px solid var(--accent); border-radius: var(--radius); padding: 10px; margin-bottom: 16px; }
+.timer.expired { border-color: #d64545; background: #fee4e2; color: #b42318; }
 .topic { max-width: 640px; margin: 0 auto; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
 .topichead, .topicnav { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
 .topicnav { margin: 8px 0 0; }
