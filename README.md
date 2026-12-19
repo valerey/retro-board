@@ -19,7 +19,7 @@ Bacheca di retrospettiva in HTML + JavaScript puri (nessuna build), con Firebase
 - In Group si possono evidenziare le carte di una persona (filtro per autore, ognuno sul proprio schermo), utile mentre racconta cosa ha scritto
 - In alto si vedono le iniziali di chi è entrato nella bacheca: pallino verde se è online, sbiadito se è uscito
 - In Vote si vede quanti voti ha usato ciascuno di quelli entrati, anche chi non ha ancora votato (non dove): chi ha finito è segnato con ✓
-- La bacheca usa tutta la larghezza dello schermo: nelle colonne larghe le carte si dispongono su due o più file affiancate
+- La bacheca usa tutta la larghezza dello schermo e le carte sono compatte (nome dell'autore e voti in alto a destra della carta): nelle colonne larghe si dispongono su due o più file affiancate
 - Interfaccia in inglese
 
 ## Setup (una volta sola, ~10 minuti)

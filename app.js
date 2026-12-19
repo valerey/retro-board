@@ -503,7 +503,8 @@ function renderBoard() {
   if (phase.key !== "write" || !byId.has(editing)) editing = null;
   const filtering = phase.key === "group" && authorFilter;
 
-  const cardHtml = (c) => {
+  // extra: controls shown next to the author (the group's votes, on its first card)
+  const cardHtml = (c, extra = "") => {
     const mine = c.uid === uid;
     if (phase.key === "write" && !mine) {
       return `<div class="card hidden" data-id="${c.id}">•••</div>`;
@@ -519,17 +520,18 @@ function renderBoard() {
     }
     // the author is shown once cards are revealed (from the group phase on)
     const who = phase.key === "write" ? "<span></span>" : `<span class="author">${esc(c.author || "Anonymous")}</span>`;
-    let right = "";
+    let right = extra;
     if (phase.key === "write" && mine) {
       right = `<span class="btns"><button class="ghost small" data-act="edit-card" data-id="${c.id}">Edit</button>
         <button class="ghost small" data-act="del-card" data-id="${c.id}">Delete</button></span>`;
     } else if (phase.key === "group" && (mine || isFac) && (c.group || childrenOf(c.id).length)) {
       right = `<button class="ghost small" data-act="ungroup" data-id="${c.id}">Ungroup</button>`;
     }
+    // the name and the buttons float at the top right, so a short card takes a single line
     const meta = (right || phase.key !== "write") ? `<div class="meta">${who}${right}</div>` : "";
     const drag = phase.key === "group" ? ` draggable="true"` : "";
     const focus = filtering ? (c.uid === authorFilter ? "picked" : "dim") : "";
-    return `<div class="card ${colClass(c.col)} ${mine ? "mine" : ""} ${focus}" data-id="${c.id}"${drag}>${esc(c.text)}${meta}</div>`;
+    return `<div class="card ${colClass(c.col)} ${mine ? "mine" : ""} ${focus}" data-id="${c.id}"${drag}>${meta}${esc(c.text)}</div>`;
   };
 
   const colHtml = (name) => {
@@ -537,11 +539,11 @@ function renderBoard() {
     const body = list.map((r) => {
       const kids = childrenOf(r.id);
       const mine = myPoints(r);
-      const vote = phase.key === "vote" ? `<div class="groupvote">
+      const vote = phase.key === "vote" ? `<span class="groupvote" title="Your votes on this ${kids.length ? "group" : "card"}">
         <button class="votebtn small" data-act="vote" data-delta="-1" data-id="${r.id}" aria-label="Remove a vote">−</button>
-        <span>${mine} from you</span>
-        <button class="votebtn small ${mine ? "on" : ""}" data-act="vote" data-delta="1" data-id="${r.id}" aria-label="Add a vote">+</button></div>` : "";
-      return `<div class="group ${kids.length ? "multi" : ""}">${phase.key === "group" && kids.length ? titleHtml(r) : ""}${phase.key === "vote" && titleOf(r) ? `<div class="gtitle"><b>${esc(titleOf(r))}</b></div>` : ""}<div class="stack">${cardHtml(r)}${kids.map(cardHtml).join("")}</div>${vote}</div>`;
+        <b class="${mine ? "mine" : ""}" aria-label="${mine} of your votes">${mine}</b>
+        <button class="votebtn small ${mine ? "on" : ""}" data-act="vote" data-delta="1" data-id="${r.id}" aria-label="Add a vote">+</button></span>` : "";
+      return `<div class="group ${kids.length ? "multi" : ""}">${phase.key === "group" && kids.length ? titleHtml(r) : ""}${phase.key === "vote" && titleOf(r) ? `<div class="gtitle"><b>${esc(titleOf(r))}</b></div>` : ""}<div class="stack">${cardHtml(r, vote)}${kids.map((k) => cardHtml(k)).join("")}</div></div>`;
     }).join("");
     const form = phase.key === "write" ? `
       <form data-col="${esc(name)}" class="addcard">

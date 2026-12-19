@@ -138,8 +138,7 @@ input, select, textarea {
 
 /* same padding for single and grouped cards, so every card has the same width */
 .group { margin-bottom: 8px; border-radius: 12px; padding: 6px; }
-/* cards of one group share the height of the tallest */
-.stack { display: grid; grid-auto-rows: 1fr; }
+
 .group.multi { background: var(--accent-soft); }
 .card {
   background: var(--col-bg, var(--bg));
@@ -213,3 +212,38 @@ input, select, textarea {
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--text); color: var(--on-strong); padding: 10px 16px; border-radius: var(--radius); z-index: 2; }
 .themebtn { position: fixed; right: 16px; bottom: 16px; z-index: 2; }
 code { background: var(--hover); padding: 1px 5px; border-radius: 4px; }
+
+/* Compact board: as many cards on screen as possible (Write, Group, Vote) */
+.wrap.board { padding: 12px 16px; }
+.board .topbar { margin-bottom: 8px; gap: 8px; }
+.board .steps { margin-bottom: 8px; gap: 6px; }
+.board .step { padding: 2px 10px; }
+.board .hint { padding: 5px 12px; margin-bottom: 8px; font-size: 13px; }
+.board .panelrow { padding: 5px 12px; margin-bottom: 8px; gap: 6px 10px; }
+.board .chip { line-height: 18px; }
+.cols { gap: 10px; }
+.cols .col { padding: 8px; border-top-width: 4px; min-height: 120px; border-radius: 12px; }
+.cols .col h3 { margin: 0 0 6px; font-size: 15px; }
+.cols .colhelp { margin: -4px 0 6px; min-height: 0; }
+.cols .cards { column-gap: 6px; }
+.cols .group { margin-bottom: 4px; padding: 0; border-radius: 8px; }
+.cols .group.multi { padding: 3px; }
+.cols .card { font-size: 13px; line-height: 1.35; padding: 4px 8px; margin-bottom: 3px; }
+.cols .group .card:last-child { margin-bottom: 0; }
+.cols .card .meta { float: right; max-width: 60%; margin: 1px 0 0 8px; gap: 4px; }
+.cols .card .meta:empty, .cols .card .meta > span:empty { display: none; }
+.cols .card .author { font-size: 11px; max-width: 100px; }
+.cols .card button.small { padding: 0 6px; font-size: 11px; line-height: 16px; border-radius: 6px; }
+.cols .gtitle { margin: 0 2px 3px; font-size: 13px; }
+.cols .gtitle button.small { padding: 0 6px; font-size: 11px; line-height: 16px; }
+/* votes sit next to the author: − n + */
+.cols .groupvote { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; }
+.cols .groupvote button.small { min-width: 22px; padding: 0 4px; line-height: 16px; font-size: 12px; }
+.cols .groupvote b { min-width: 14px; text-align: center; color: var(--muted); }
+.cols .groupvote b.mine { color: var(--text); }
+/* with a mouse, Ungroup shows on hover only, over the top right corner */
+.cols .card { position: relative; }
+@media (hover: hover) {
+  .cols .card [data-act=ungroup] { position: absolute; top: 3px; right: 4px; display: none; }
+  .cols .card:hover [data-act=ungroup], .cols .card:focus-within [data-act=ungroup] { display: inline-block; }
+}
