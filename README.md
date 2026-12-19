@@ -15,6 +15,10 @@ Bacheca di retrospettiva in HTML + JavaScript puri (nessuna build), con Firebase
 - Tema chiaro e scuro: segue il sistema, con un pulsante per cambiarlo
 - Password facoltativa per bacheca: chi entra ha bisogno di link e password
 - Durante la scrittura ogni colonna ha una breve spiegazione di cosa metterci
+- Durante la scrittura ognuno può modificare o cancellare le proprie carte
+- In Group si possono evidenziare le carte di una persona (filtro per autore, ognuno sul proprio schermo), utile mentre racconta cosa ha scritto
+- In Vote si vede quanti voti ha usato ciascuno (non dove): chi ha finito è segnato con ✓
+- La bacheca usa tutta la larghezza dello schermo: nelle colonne larghe le carte si dispongono su due o più file affiancate
 - Interfaccia in inglese
 
 ## Setup (una volta sola, ~10 minuti)

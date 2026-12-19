@@ -144,6 +144,9 @@ function saveName(name) {
   try { localStorage.setItem("retro.name", myName); } catch (_) { /* storage unavailable */ }
 }
 const drafts = {};
+// local view state, reset when another board is opened
+let editing = null;      // id of your own card being edited in the Write phase
+let authorFilter = null; // uid whose cards are highlighted in the Group phase
 let clockOffset = 0; // server time minus this device's time, so everyone sees the same countdown
 
 const secondsLeft = (end) => Math.ceil((end - (Date.now() + clockOffset)) / 1000);
@@ -256,6 +259,8 @@ async function cleanupExpired() {
 function route() {
   if (unsub) { unsub(); unsub = null; }
   state = null;
+  editing = null;
+  authorFilter = null;
   const m = location.hash.match(/^#\/([bp])\/([A-Za-z0-9_-]+)$/);
   if (!m) { boardId = null; renderHome(); return; }
   const [, kind, id] = m;
@@ -470,22 +475,36 @@ function renderBoard() {
     return title || button ? `<div class="gtitle"><b>${esc(title)}</b>${button}</div>` : "";
   };
 
+  if (phase.key !== "write" || !byId.has(editing)) editing = null;
+  const filtering = phase.key === "group" && authorFilter;
+
   const cardHtml = (c) => {
     const mine = c.uid === uid;
     if (phase.key === "write" && !mine) {
       return `<div class="card hidden" data-id="${c.id}">•••</div>`;
     }
+    if (editing === c.id) {
+      const key = `__edit:${c.id}`;
+      if (drafts[key] === undefined) drafts[key] = c.text;
+      return `<div class="card ${colClass(c.col)} mine" data-id="${c.id}"><form class="editcard" data-id="${c.id}">
+        <textarea maxlength="500" data-draft="${key}" aria-label="Edit card"></textarea>
+        <div class="meta"><span class="author">Ctrl+Enter saves, Esc cancels</span><span class="btns">
+          <button type="button" class="ghost small" data-act="cancel-edit">Cancel</button>
+          <button type="submit" class="small">Save</button></span></div></form></div>`;
+    }
     // the author is shown once cards are revealed (from the group phase on)
     const who = phase.key === "write" ? "<span></span>" : `<span class="author">${esc(c.author || "Anonymous")}</span>`;
     let right = "";
     if (phase.key === "write" && mine) {
-      right = `<button class="ghost small" data-act="del-card" data-id="${c.id}">Delete</button>`;
+      right = `<span class="btns"><button class="ghost small" data-act="edit-card" data-id="${c.id}">Edit</button>
+        <button class="ghost small" data-act="del-card" data-id="${c.id}">Delete</button></span>`;
     } else if (phase.key === "group" && (mine || isFac) && (c.group || childrenOf(c.id).length)) {
       right = `<button class="ghost small" data-act="ungroup" data-id="${c.id}">Ungroup</button>`;
     }
     const meta = (right || phase.key !== "write") ? `<div class="meta">${who}${right}</div>` : "";
     const drag = phase.key === "group" ? ` draggable="true"` : "";
-    return `<div class="card ${colClass(c.col)} ${mine ? "mine" : ""}" data-id="${c.id}"${drag}>${esc(c.text)}${meta}</div>`;
+    const focus = filtering ? (c.uid === authorFilter ? "picked" : "dim") : "";
+    return `<div class="card ${colClass(c.col)} ${mine ? "mine" : ""} ${focus}" data-id="${c.id}"${drag}>${esc(c.text)}${meta}</div>`;
   };
 
   const colHtml = (name) => {
@@ -495,7 +514,7 @@ function renderBoard() {
       const mine = myPoints(r);
       const vote = phase.key === "vote" ? `<div class="groupvote">
         <button class="votebtn small" data-act="vote" data-delta="-1" data-id="${r.id}" aria-label="Remove a vote">−</button>
-        <span>${mine} ${mine === 1 ? "vote" : "votes"} from you</span>
+        <span>${mine} from you</span>
         <button class="votebtn small ${mine ? "on" : ""}" data-act="vote" data-delta="1" data-id="${r.id}" aria-label="Add a vote">+</button></div>` : "";
       return `<div class="group ${kids.length ? "multi" : ""}">${phase.key === "group" && kids.length ? titleHtml(r) : ""}${phase.key === "vote" && titleOf(r) ? `<div class="gtitle"><b>${esc(titleOf(r))}</b></div>` : ""}<div class="stack">${cardHtml(r)}${kids.map(cardHtml).join("")}</div>${vote}</div>`;
     }).join("");
@@ -504,7 +523,7 @@ function renderBoard() {
         <textarea maxlength="500" placeholder="Write a card…" data-draft="${esc(name)}"></textarea>
         <button type="submit">Add</button>
       </form>` : "";
-    return `<section class="col ${colClass(name)}" data-col="${esc(name)}"><h3>${esc(name)}</h3>${phase.key === "write" ? `<p class="colhelp">${esc(COLUMN_HELP[name] || "")}</p>` : ""}${form}${body}</section>`;
+    return `<section class="col ${colClass(name)}" data-col="${esc(name)}"><h3>${esc(name)}</h3>${phase.key === "write" ? `<p class="colhelp">${esc(COLUMN_HELP[name] || "")}</p>` : ""}${form}<div class="cards">${body}</div></section>`;
   };
 
   // discussion shows one group at a time instead of the board; the recap is a phase of its own
@@ -569,6 +588,41 @@ function renderBoard() {
   };
   const actionsHtml = phase.key === "discuss" || recap ? `<div class="actions-panel">${actionsPanel()}</div>` : "";
 
+  // names come from the check-in and from the cards; the latest card wins, as it carries the current name
+  const names = new Map();
+  Object.entries(state.checkin || {}).forEach(([u, v]) => { if (v.name) names.set(u, v.name); });
+  [...cards].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)).forEach((c) => { if (c.uid && c.author) names.set(c.uid, c.author); });
+  const nameOf = (u) => (u === uid ? myName : names.get(u)) || "Someone";
+  const byName = (a, b) => nameOf(a).localeCompare(nameOf(b));
+
+  // voting progress: how many votes each person has used, never where they went
+  let progressHtml = "";
+  if (phase.key === "vote") {
+    const spent = new Map([...names.keys()].map((u) => [u, 0]));
+    Object.values(votes).forEach((v) => Object.entries(v || {}).forEach(([u, n]) => spent.set(u, (spent.get(u) || 0) + Number(n))));
+    const list = [...spent.keys()].sort(byName);
+    const done = list.filter((u) => spent.get(u) >= maxVotes).length;
+    progressHtml = `<div class="panelrow"><b>${done} of ${list.length} ${list.length === 1 ? "person has" : "people have"} used all their votes</b>
+      <div class="chips">${list.map((u) => {
+        const n = Math.min(spent.get(u), maxVotes);
+        return `<span class="chip ${n >= maxVotes ? "done" : ""} ${u === uid ? "you" : ""}">${esc(nameOf(u))} ${n}/${maxVotes}${n >= maxVotes ? " ✓" : ""}</span>`;
+      }).join("")}</div>
+      <span class="author">Everyone sees how many votes each person has used, not where they went.</span></div>`;
+  }
+
+  // group phase: highlight one person's cards while they talk about them (each viewer picks their own)
+  let filterHtml = "";
+  if (phase.key === "group") {
+    const count = new Map();
+    cards.forEach((c) => count.set(c.uid, (count.get(c.uid) || 0) + 1));
+    if (authorFilter && !count.has(authorFilter)) authorFilter = null;
+    const authors = [...count.keys()].sort(byName);
+    filterHtml = `<div class="panelrow"><b>Show cards of</b><div class="chips">
+      <button class="chip ${authorFilter ? "" : "on"}" data-act="filter" aria-pressed="${!authorFilter}">Everyone</button>
+      ${authors.map((u) => `<button class="chip ${authorFilter === u ? "on" : ""}" data-act="filter" data-uid="${esc(u)}" aria-pressed="${authorFilter === u}">${esc(nameOf(u))} (${count.get(u)})</button>`).join("")}
+    </div></div>`;
+  }
+
   let timerHtml = "";
   if (phase.key === "write" && m.minutes) {
     if (m.writeEndsAt) {
@@ -587,7 +641,7 @@ function renderBoard() {
   const caret = activeDraft ? [active.selectionStart, active.selectionEnd] : null;
 
   $app.innerHTML = `
-    <div class="wrap">
+    <div class="wrap board">
       <div class="topbar">
         <h2>${esc(m.name)}</h2>
         <div class="actions">
@@ -603,9 +657,10 @@ function renderBoard() {
       <div class="steps">${PHASES.map((p, i) => `<span class="step ${i < phaseIdx ? "done" : ""} ${i === phaseIdx ? "current" : ""}">${p.label}</span>`).join("")}</div>
       <div class="hint">${esc(phase.help)}${phase.key === "vote" ? ` Votes left: <b>${Math.max(0, maxVotes - used)}</b> of ${maxVotes}` : ""}</div>
       ${timerHtml}
+      ${progressHtml}${filterHtml}
       ${phase.key === "mood" ? checkinHtml() : phase.key === "discuss" || recap ? topicHtml() : `<div class="cols">${cols.map(colHtml).join("")}</div>`}
       ${actionsHtml}
-      <p class="note">${isFac ? "You are the facilitator of this board. " : ""}Cards show their author's name from the Group phase on. Votes stay anonymous. Boards are deleted automatically after ${RETENTION_DAYS} days.</p>
+      <p class="note">${isFac ? "You are the facilitator of this board. " : ""}Cards show their author's name from the Group phase on. Votes stay anonymous: during voting you see how many each person has used, not where. Boards are deleted automatically after ${RETENTION_DAYS} days.</p>
     </div>`;
 
   declutter();
@@ -634,6 +689,15 @@ $app.addEventListener("submit", async (e) => {
     drafts[f.dataset.col] = "";
     ta.value = "";
     await push(ref(db, `boards/${boardId}/cards`), { col: f.dataset.col, text, uid, author: myName, createdAt: Date.now() });
+  } else if (f.classList.contains("editcard")) {
+    const id = f.dataset.id;
+    const key = `__edit:${id}`;
+    const text = f.querySelector("textarea").value.trim();
+    if (!text) { notify("A card can't be empty. Use Delete to remove it."); return; }
+    editing = null;
+    delete drafts[key];
+    if (state.cards?.[id] && text !== state.cards[id].text) await update(ref(db, `boards/${boardId}/cards/${id}`), { text });
+    else renderBoard();
   } else if (f.id === "setname") {
     const name = f.querySelector("#myname").value.trim();
     if (!name) return;
@@ -652,8 +716,9 @@ $app.addEventListener("submit", async (e) => {
 $app.addEventListener("keydown", (e) => {
   // Ctrl/Cmd+Enter submits a card
   if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && e.target.tagName === "TEXTAREA") {
-    e.target.form.requestSubmit();
+    e.target.form?.requestSubmit();
   }
+  if (e.key === "Escape" && e.target.closest?.(".editcard")) cancelEdit();
 });
 
 $app.addEventListener("click", async (e) => {
@@ -698,7 +763,20 @@ $app.addEventListener("click", async (e) => {
         location.hash = "#/";
       }
       break;
-    case "del-card": await remove(ref(db, `${base}/cards/${id}`)); await remove(ref(db, `${base}/votes/${id}`)).catch(() => {}); break;
+    case "edit-card": {
+      editing = id;
+      delete drafts[`__edit:${id}`];
+      renderBoard();
+      const ta = $app.querySelector(".editcard textarea");
+      if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+      break;
+    }
+    case "cancel-edit": cancelEdit(); break;
+    case "filter":
+      authorFilter = btn.dataset.uid || null;
+      renderBoard();
+      break;
+    case "del-card": if (editing === id) cancelEdit(); await remove(ref(db, `${base}/cards/${id}`)); await remove(ref(db, `${base}/votes/${id}`)).catch(() => {}); break;
     case "name-topic": {
       // id is the group's first card
       const members = [id, ...Object.keys(state.cards || {}).filter((k) => state.cards[k].group === id)];
@@ -754,6 +832,12 @@ $app.addEventListener("click", async (e) => {
     }
   }
 });
+
+function cancelEdit() {
+  if (editing) delete drafts[`__edit:${editing}`];
+  editing = null;
+  renderBoard();
+}
 
 /* check-in: drag your own name, click a spot, or use the arrow keys */
 
