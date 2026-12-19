@@ -247,3 +247,8 @@ code { background: var(--hover); padding: 1px 5px; border-radius: 4px; }
   .cols .card [data-act=ungroup] { position: absolute; top: 3px; right: 4px; display: none; }
   .cols .card:hover [data-act=ungroup], .cols .card:focus-within [data-act=ungroup] { display: inline-block; }
 }
+/* a group's votes in its header, so it is clear they go to the whole group */
+.cols .votehead { margin: 0 0 3px; padding: 0 0 0 4px; }
+.cols .votehead b { font-size: 12px; }
+.cols .votehead .groupvote b { color: var(--muted); }
+.cols .votehead .groupvote b.mine { color: var(--text); }

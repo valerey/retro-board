@@ -543,7 +543,11 @@ function renderBoard() {
         <button class="votebtn small" data-act="vote" data-delta="-1" data-id="${r.id}" aria-label="Remove a vote">−</button>
         <b class="${mine ? "mine" : ""}" aria-label="${mine} of your votes">${mine}</b>
         <button class="votebtn small ${mine ? "on" : ""}" data-act="vote" data-delta="1" data-id="${r.id}" aria-label="Add a vote">+</button></span>` : "";
-      return `<div class="group ${kids.length ? "multi" : ""}">${phase.key === "group" && kids.length ? titleHtml(r) : ""}${phase.key === "vote" && titleOf(r) ? `<div class="gtitle"><b>${esc(titleOf(r))}</b></div>` : ""}<div class="stack">${cardHtml(r, vote)}${kids.map((k) => cardHtml(k)).join("")}</div></div>`;
+      // votes belong to the group: a group of several cards gets a header with its name and the votes;
+      // a card on its own is a group of one, so its votes sit on the card
+      const head = phase.key === "group" && kids.length ? titleHtml(r)
+        : phase.key === "vote" && kids.length ? `<div class="gtitle votehead"><b>${esc(titleOf(r) || `Group of ${kids.length + 1} cards`)}</b>${vote}</div>` : "";
+      return `<div class="group ${kids.length ? "multi" : ""}">${head}<div class="stack">${cardHtml(r, kids.length ? "" : vote)}${kids.map((k) => cardHtml(k)).join("")}</div></div>`;
     }).join("");
     const form = phase.key === "write" ? `
       <form data-col="${esc(name)}" class="addcard">
