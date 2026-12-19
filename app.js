@@ -86,7 +86,7 @@ const PHASES = [
   { key: "vote",    label: "5. Vote",    help: "Spread your votes across groups or put several on the same one." },
   { key: "results", label: "6. Results", help: "Every topic and its votes, most voted first. Then the discussion takes them one at a time, in this order." },
   // the key stays "discuss" so that boards already in this phase keep working
-  { key: "discuss", label: "7. Solve",   help: "One topic at a time, most voted first: agree what we will do about it and write it down as action items. The facilitator moves to the next topic." },
+  { key: "discuss", label: "7. Plan actions", help: "One topic at a time, most voted first: decide what we will do about it and write it down as action items. The facilitator moves to the next topic." },
   { key: "recap",   label: "8. Recap",   help: "All action items, topic by topic." }
 ];
 
