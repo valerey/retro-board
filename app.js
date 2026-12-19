@@ -151,13 +151,20 @@ let authorFilter = null; // uid whose cards are highlighted in the Group phase
 // presence: everyone who opens a board is listed under people/<uid>, and shown offline when they leave
 let announced = null; // board where this device is marked online
 const presenceRef = (id) => ref(db, `boards/${id}/people/${uid}`);
-function announce() {
+async function announce() {
   if (!boardId || !myName || !uid) return;
   const r = presenceRef(boardId);
   announced = boardId;
-  onDisconnect(r).update({ online: false }).catch(() => {});
-  update(r, { name: myName, online: true, seen: Date.now() }).catch(() => {});
+  try {
+    await update(r, { name: myName, online: true, seen: Date.now() });
+    // only once the entry exists: the rules check it has a name, and a bare { online: false } has none
+    await onDisconnect(r).update({ online: false });
+  } catch (e) { console.warn("Presence not saved:", e.message); }
 }
+// closing the tab: say so at once instead of waiting for the server to notice
+window.addEventListener("pagehide", () => {
+  if (announced) update(presenceRef(announced), { online: false }).catch(() => {});
+});
 function leave(gone = false) {
   if (!announced) return;
   const r = presenceRef(announced);
