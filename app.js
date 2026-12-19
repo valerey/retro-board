@@ -83,8 +83,9 @@ const PHASES = [
   { key: "write",   label: "2. Write",   help: "Write your cards. Other people's cards stay hidden until the facilitator moves on." },
   { key: "group",   label: "3. Group",   help: "Drag a card onto another one to group similar topics. Use Ungroup, or drag a card to a column background, to take it out." },
   { key: "vote",    label: "4. Vote",    help: "Spread your votes across groups or put several on the same one." },
-  { key: "discuss", label: "5. Discuss", help: "One topic at a time, most voted first. The facilitator moves to the next one. Write down action items." },
-  { key: "recap",   label: "6. Recap",   help: "All action items, topic by topic." }
+  { key: "results", label: "5. Results", help: "Every topic and its votes, most voted first. Then the discussion takes them one at a time, in this order." },
+  { key: "discuss", label: "6. Discuss", help: "One topic at a time, most voted first. The facilitator moves to the next one. Write down action items." },
+  { key: "recap",   label: "7. Recap",   help: "All action items, topic by topic." }
 ];
 
 // shown under each column title while writing, for people new to retrospectives
@@ -624,6 +625,31 @@ function renderBoard() {
         <button type="submit">Add</button>
       </form>${actionList(actionsOf(topic), true)}`;
   };
+  // vote reveal: all topics on one screen, ranked, before discussing them one by one
+  const resultsHtml = () => {
+    if (!topics.length) return `<section class="topic"><p class="note">No topics.</p></section>`;
+    const top = Math.max(1, points(topics[0]));
+    const rows = topics.map((r, i) => {
+      const n = points(r);
+      const rank = topics.findIndex((t) => points(t) === n) + 1; // ties share a rank
+      const members = membersOf(r);
+      const title = titleOf(r) || (members.length > 1 ? "" : r.text);
+      const pills = (title === r.text ? [] : members).map((c) =>
+        `<span class="pill ${colClass(c.col)}">${esc(c.text)} <span class="author">${esc(c.author || "Anonymous")}</span></span>`).join("");
+      const tag = isFac ? "button" : "div";
+      return `<${tag} class="result ${n ? "" : "novotes"}" ${isFac ? `data-act="discuss-from" data-to="${i}" title="Start the discussion from this topic"` : ""}>
+        <span class="rank">${rank}</span>
+        <span class="rbody">
+          <span class="rhead"><b>${esc(title || `Group of ${members.length} cards`)}</b>${title === r.text ? ` <span class="author">${esc(r.author || "Anonymous")} · ${esc(r.col)}</span>` : ""}</span>
+          ${pills ? `<span class="pills">${pills}</span>` : ""}
+        </span>
+        <span class="rvotes"><span class="bar"><span style="width:${(n / top * 100).toFixed(1)}%"></span></span><b>${n}</b></span>
+      </${tag}>`;
+    }).join("");
+    const total = topics.reduce((sum, r) => sum + points(r), 0);
+    return `<section class="results"><div class="topichead"><b>Results</b><span class="author">${topics.length} topics · ${total} votes${isFac ? " · click a topic to start the discussion from it" : ""}</span></div>${rows}</section>`;
+  };
+
   const actionsHtml = phase.key === "discuss" || recap ? `<div class="actions-panel">${actionsPanel()}</div>` : "";
 
   // names come from the check-in and from the cards; the latest card wins, as it carries the current name
@@ -708,7 +734,7 @@ function renderBoard() {
       <div class="hint">${esc(phase.help)}${phase.key === "vote" ? ` Votes left: <b>${Math.max(0, maxVotes - used)}</b> of ${maxVotes}` : ""}</div>
       ${timerHtml}
       ${progressHtml}${filterHtml}
-      ${phase.key === "mood" ? checkinHtml() : phase.key === "discuss" || recap ? topicHtml() : `<div class="cols">${cols.map(colHtml).join("")}</div>`}
+      ${phase.key === "mood" ? checkinHtml() : phase.key === "results" ? resultsHtml() : phase.key === "discuss" || recap ? topicHtml() : `<div class="cols">${cols.map(colHtml).join("")}</div>`}
       ${actionsHtml}
       <p class="note">${isFac ? "You are the facilitator of this board. " : ""}Cards show their author's name from the Group phase on. Votes stay anonymous: during voting you see how many each person has used, not where. Boards are deleted automatically after ${RETENTION_DAYS} days.</p>
     </div>`;
@@ -860,6 +886,7 @@ $app.addEventListener("click", async (e) => {
       if (title && state.meta.facilitator === uid) await update(ref(db, `${base}/meta/titles`), { [id]: null, [next]: title });
       break;
     }
+    case "discuss-from": await update(ref(db, `${base}/meta`), { phase: "discuss", topic: Number(btn.dataset.to), writeEndsAt: null }); break;
     case "topic": await update(ref(db, `${base}/meta`), { topic: Number(btn.dataset.to) }); break;
     case "export": exportMarkdown(); break;
     case "start-timer":

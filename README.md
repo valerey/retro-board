@@ -2,11 +2,12 @@
 
 Bacheca di retrospettiva in HTML + JavaScript puri (nessuna build), con Firebase come backend gratuito e GitHub Pages come hosting.
 
-- Fasi guidate dal facilitatore: Check-in (mezza torta, con i nomi; scale Mood, Weather, Energy, Workload scelte alla creazione) → Write → Group → Vote → Discuss → Recap
+- Fasi guidate dal facilitatore: Check-in (mezza torta, con i nomi; scale Mood, Weather, Energy, Workload scelte alla creazione) → Write → Group → Vote → Results → Discuss → Recap
 - Le carte altrui restano nascoste finché il facilitatore non passa alla fase successiva
 - Ogni carta mostra il nome di chi l'ha scritta (dalla fase Group in poi); i voti restano anonimi
 - Ogni colonna ha un colore, che la carta mantiene anche quando è raggruppata sotto un'altra colonna
 - Raggruppamento con drag & drop, voti sui gruppi (anche più di uno sullo stesso), action item senza nomi
+- In Results si vedono tutti gli argomenti insieme, ordinati per voti, con una barra per i voti; il facilitatore può cliccarne uno per iniziare la discussione da lì
 - In Discuss la bacheca sparisce: si vede un gruppo alla volta, dal più votato, e il facilitatore passa al successivo
 - Alla creazione il facilitatore sceglie i minuti per scrivere e i voti a testa; il timer parte quando lo avvia lui e alla scadenza non cambia fase da solo
 - Il facilitatore può dare un nome a un gruppo mentre si raggruppa e cambiarlo durante la discussione
