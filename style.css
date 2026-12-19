@@ -95,6 +95,17 @@ input, select, textarea {
 /* Board header */
 .topbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
 .topbar h2 { margin: 0; font-size: 20px; }
+.topbar .title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+/* people on the board: initials, a green dot when online, faded once they have left */
+.people { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.avatar { position: relative; width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 700; background: var(--hover); color: var(--muted); border: 1px solid var(--border); cursor: default; }
+.avatar.online { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent-active); }
+.avatar.online::after { content: ""; position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px; border-radius: 50%; background: #3fbf4f; border: 2px solid var(--bg); }
+.avatar:not(.online) { opacity: .55; }
+.avatar.you { box-shadow: 0 0 0 2px var(--text); }
+.avatar.fac { border-style: dashed; }
+.people .author { margin-left: 6px; }
 .topbar .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .steps { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
 .step { padding: 4px 12px; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 12px; font-weight: 600; }

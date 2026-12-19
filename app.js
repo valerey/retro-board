@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
-  getDatabase, ref, set, update, remove, push, onValue, get, query, orderByValue, endAt
+  getDatabase, ref, set, update, remove, push, onValue, get, query, orderByValue, endAt, onDisconnect
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
 import { firebaseConfig, RETENTION_DAYS } from "./firebase-config.js";
 
@@ -147,6 +147,25 @@ const drafts = {};
 // local view state, reset when another board is opened
 let editing = null;      // id of your own card being edited in the Write phase
 let authorFilter = null; // uid whose cards are highlighted in the Group phase
+
+// presence: everyone who opens a board is listed under people/<uid>, and shown offline when they leave
+let announced = null; // board where this device is marked online
+const presenceRef = (id) => ref(db, `boards/${id}/people/${uid}`);
+function announce() {
+  if (!boardId || !myName || !uid) return;
+  const r = presenceRef(boardId);
+  announced = boardId;
+  onDisconnect(r).update({ online: false }).catch(() => {});
+  update(r, { name: myName, online: true, seen: Date.now() }).catch(() => {});
+}
+function leave(gone = false) {
+  if (!announced) return;
+  const r = presenceRef(announced);
+  announced = null;
+  onDisconnect(r).cancel().catch(() => {});
+  // a deleted board must not get a people entry back
+  if (!gone) update(r, { online: false }).catch(() => {});
+}
 let clockOffset = 0; // server time minus this device's time, so everyone sees the same countdown
 
 const secondsLeft = (end) => Math.ceil((end - (Date.now() + clockOffset)) / 1000);
@@ -236,6 +255,8 @@ async function init() {
     return;
   }
   onValue(ref(db, ".info/serverTimeOffset"), (snap) => { clockOffset = snap.val() || 0; });
+  // after a dropped connection the server has marked us offline: say we are back
+  onValue(ref(db, ".info/connected"), (snap) => { if (snap.val() && announced) announce(); });
   cleanupExpired().catch(() => {});
   window.addEventListener("hashchange", route);
   route();
@@ -258,6 +279,7 @@ async function cleanupExpired() {
 
 function route() {
   if (unsub) { unsub(); unsub = null; }
+  leave();
   state = null;
   editing = null;
   authorFilter = null;
@@ -271,6 +293,7 @@ function route() {
   unsub = onValue(ref(db, `boards/${boardId}`), (snap) => {
     const v = snap.val();
     if (!v || !v.meta) {
+      leave(true);
       if (kind === "p") { forgetKey(id); renderPassword(id, "Wrong password, or the board was deleted or has expired."); return; }
       $app.innerHTML = `<div class="err">Board not found, or it has expired.<br><br><a href="#/">Back to start</a></div>`;
       return;
@@ -345,6 +368,7 @@ async function checkRecent() {
     row.insertAdjacentHTML("beforeend", `<button type="button" class="danger">Delete</button>`);
     row.querySelector("button").addEventListener("click", async () => {
       if (!confirm(`Delete "${b.name}" for everyone?`)) return;
+      if (announced === key) leave(true);
       try {
         await remove(ref(db, `boards/${key}`));
       } catch (err) {
@@ -443,6 +467,7 @@ function renderBoard() {
     $app.querySelector("#myname").focus();
     return;
   }
+  if (announced !== boardId) announce();
   const m = state.meta;
   const isFac = m.facilitator === uid;
   const phaseIdx = Math.max(0, PHASES.findIndex((p) => p.key === m.phase));
@@ -592,6 +617,9 @@ function renderBoard() {
   const names = new Map();
   Object.entries(state.checkin || {}).forEach(([u, v]) => { if (v.name) names.set(u, v.name); });
   [...cards].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)).forEach((c) => { if (c.uid && c.author) names.set(c.uid, c.author); });
+  // people/<uid> holds the name each person uses now, and lists also who has not written anything yet
+  const roster = state.people || {};
+  Object.entries(roster).forEach(([u, v]) => { if (v?.name) names.set(u, v.name); });
   const nameOf = (u) => (u === uid ? myName : names.get(u)) || "Someone";
   const byName = (a, b) => nameOf(a).localeCompare(nameOf(b));
 
@@ -623,6 +651,15 @@ function renderBoard() {
     </div></div>`;
   }
 
+  // who is on the board: online people first, then those who have left
+  const present = Object.keys(roster).sort((a, b) => Number(!!roster[b].online) - Number(!!roster[a].online) || byName(a, b));
+  const online = present.filter((u) => roster[u].online).length;
+  const initials = (n) => n.trim().split(/\s+/).slice(0, 2).map((w) => [...w][0] || "").join("").toUpperCase() || "?";
+  const presenceHtml = present.length ? `<div class="people" aria-label="People on this board">
+    ${present.map((u) => `<span class="avatar ${roster[u].online ? "online" : ""} ${u === uid ? "you" : ""} ${u === m.facilitator ? "fac" : ""}"
+      title="${esc(nameOf(u))}${u === m.facilitator ? " (facilitator)" : ""}${roster[u].online ? "" : " (left)"}">${esc(initials(nameOf(u)))}</span>`).join("")}
+    <span class="author">${online} online${present.length > online ? ` · ${present.length - online} left` : ""}</span></div>` : "";
+
   let timerHtml = "";
   if (phase.key === "write" && m.minutes) {
     if (m.writeEndsAt) {
@@ -643,7 +680,7 @@ function renderBoard() {
   $app.innerHTML = `
     <div class="wrap board">
       <div class="topbar">
-        <h2>${esc(m.name)}</h2>
+        <div class="title"><h2>${esc(m.name)}</h2>${presenceHtml}</div>
         <div class="actions">
           <button class="ghost" data-act="rename" title="Change the name shown on your new cards">You: ${esc(myName)}</button>
           <button class="ghost" data-act="copy">Copy link</button>
@@ -736,6 +773,7 @@ $app.addEventListener("click", async (e) => {
       if (name && name.trim()) {
         saveName(name);
         if (state.checkin?.[uid]) await update(ref(db, `${base}/checkin/${uid}`), { name: myName });
+        await update(ref(db, `${base}/people/${uid}`), { name: myName });
         renderBoard();
       }
       break;
@@ -753,6 +791,7 @@ $app.addEventListener("click", async (e) => {
     case "delete-board":
       if (confirm("Delete this board for everyone, right now?")) {
         const id = boardId;
+        leave(true);
         try {
           await remove(ref(db, base));
         } catch (err) {

@@ -25,6 +25,16 @@
             "$scale": { ".validate": "newData.child('x').isNumber() && newData.child('y').isNumber()" }
           }
         },
+        "people": {
+          "$uid": {
+            ".write": "auth != null && $uid === auth.uid && (data.exists() || root.child('boards').child($id).child('meta').exists())",
+            ".validate": "newData.hasChildren(['name'])",
+            "name": { ".validate": "newData.isString() && newData.val().length <= 40" },
+            "online": { ".validate": "newData.isBoolean()" },
+            "seen": { ".validate": "newData.isNumber()" },
+            "$other": { ".validate": false }
+          }
+        },
         "cards": {
           "$cardId": {
             ".write": "auth != null && (!data.exists() || data.child('uid').val() === auth.uid || root.child('boards').child($id).child('meta/facilitator').val() === auth.uid)",

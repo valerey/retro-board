@@ -17,7 +17,8 @@ Bacheca di retrospettiva in HTML + JavaScript puri (nessuna build), con Firebase
 - Durante la scrittura ogni colonna ha una breve spiegazione di cosa metterci
 - Durante la scrittura ognuno può modificare o cancellare le proprie carte
 - In Group si possono evidenziare le carte di una persona (filtro per autore, ognuno sul proprio schermo), utile mentre racconta cosa ha scritto
-- In Vote si vede quanti voti ha usato ciascuno (non dove): chi ha finito è segnato con ✓
+- In alto si vedono le iniziali di chi è entrato nella bacheca: pallino verde se è online, sbiadito se è uscito
+- In Vote si vede quanti voti ha usato ciascuno di quelli entrati, anche chi non ha ancora votato (non dove): chi ha finito è segnato con ✓
 - La bacheca usa tutta la larghezza dello schermo: nelle colonne larghe le carte si dispongono su due o più file affiancate
 - Interfaccia in inglese
 
@@ -26,7 +27,7 @@ Bacheca di retrospettiva in HTML + JavaScript puri (nessuna build), con Firebase
 1. **Firebase**: crea un progetto su https://console.firebase.google.com (il piano Spark è gratuito).
 2. **Authentication** → Sign-in method → abilita **Anonymous**.
 3. **Realtime Database** → Create database → scegli la regione europea (es. `europe-west1`) → avvia in modalità *locked*.
-4. **Realtime Database → Rules**: incolla il contenuto di `database.rules.json` e pubblica.
+4. **Realtime Database → Rules**: incolla il contenuto di `database.rules.json` e pubblica (anche dopo ogni aggiornamento del file).
 5. **Project settings → Your apps → Web app (</>)**: copia la config e incollala in `firebase-config.js`
    (apiKey, authDomain, databaseURL, projectId, appId). Non sono segreti: la protezione sono le regole del punto 4.
 6. (Consigliato) In Google Cloud Console → API & Services → Credentials, limita l'API key al dominio
