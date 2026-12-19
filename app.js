@@ -81,11 +81,13 @@ function checkinStats(data, key) {
 const PHASES = [
   { key: "mood",    label: "1. Check-in", help: "How are you today? Put your name anywhere on the half pie, also between two slices: drag it there, or click the spot." },
   { key: "write",   label: "2. Write",   help: "Write your cards. Other people's cards stay hidden until the facilitator moves on." },
-  { key: "group",   label: "3. Group",   help: "Drag a card onto another one to group similar topics. Use Ungroup, or drag a card to a column background, to take it out." },
-  { key: "vote",    label: "4. Vote",    help: "Spread your votes across groups or put several on the same one." },
-  { key: "results", label: "5. Results", help: "Every topic and its votes, most voted first. Then the discussion takes them one at a time, in this order." },
-  { key: "discuss", label: "6. Discuss", help: "One topic at a time, most voted first. The facilitator moves to the next one. Write down action items." },
-  { key: "recap",   label: "7. Recap",   help: "All action items, topic by topic." }
+  { key: "share",   label: "3. Share",   help: "Each person reads out their cards and explains them. The facilitator picks who is reading: their cards light up on every screen." },
+  { key: "group",   label: "4. Group",   help: "Drag a card onto another one to group similar topics. Use Ungroup, or drag a card to a column background, to take it out." },
+  { key: "vote",    label: "5. Vote",    help: "Spread your votes across groups or put several on the same one." },
+  { key: "results", label: "6. Results", help: "Every topic and its votes, most voted first. Then the discussion takes them one at a time, in this order." },
+  // the key stays "discuss" so that boards already in this phase keep working
+  { key: "discuss", label: "7. Solve",   help: "One topic at a time, most voted first: agree what we will do about it and write it down as action items. The facilitator moves to the next topic." },
+  { key: "recap",   label: "8. Recap",   help: "All action items, topic by topic." }
 ];
 
 // shown under each column title while writing, for people new to retrospectives
@@ -487,7 +489,7 @@ function renderBoard() {
   const byId = new Map(cards.map((c) => [c.id, c]));
   const votes = state.votes || {};
   // grouping only applies from the group phase onwards
-  const grouped = phase.key !== "write";
+  const grouped = phase.key !== "write" && phase.key !== "share";
   const rootOf = (c) => (grouped && c.group && byId.has(c.group) && !byId.get(c.group).group) ? c.group : null;
   const roots = cards.filter((c) => !rootOf(c));
   const childrenOf = (rid) => cards.filter((c) => rootOf(c) === rid);
@@ -509,7 +511,8 @@ function renderBoard() {
   };
 
   if (phase.key !== "write" || !byId.has(editing)) editing = null;
-  const filtering = phase.key === "group" && authorFilter;
+  // whose cards are lit up: in Share the facilitator's pick, for everyone; in Group each viewer's own filter
+  const highlight = phase.key === "share" ? (m.speaker || null) : phase.key === "group" ? authorFilter : null;
 
   // extra: controls shown next to the author (the group's votes, on its first card)
   const cardHtml = (c, extra = "") => {
@@ -538,7 +541,7 @@ function renderBoard() {
     // the name and the buttons float at the top right, so a short card takes a single line
     const meta = (right || phase.key !== "write") ? `<div class="meta">${who}${right}</div>` : "";
     const drag = phase.key === "group" ? ` draggable="true"` : "";
-    const focus = filtering ? (c.uid === authorFilter ? "picked" : "dim") : "";
+    const focus = highlight ? (c.uid === highlight ? "picked" : "dim") : "";
     return `<div class="card ${colClass(c.col)} ${mine ? "mine" : ""} ${focus}" data-id="${c.id}"${drag}>${meta}${esc(c.text)}</div>`;
   };
 
@@ -690,6 +693,25 @@ function renderBoard() {
     </div></div>`;
   }
 
+  // share phase: who is reading now, who has already read
+  if (phase.key === "share") {
+    const count = new Map();
+    cards.forEach((c) => count.set(c.uid, (count.get(c.uid) || 0) + 1));
+    const authors = [...count.keys()].sort(byName);
+    const spoken = m.spoken || {};
+    const next = authors.slice(authors.indexOf(m.speaker) + 1).concat(authors).find((u) => !spoken[u] && u !== m.speaker);
+    const chip = (u) => {
+      const label = `${esc(nameOf(u))} (${count.get(u)})${spoken[u] && u !== m.speaker ? " ✓" : ""}`;
+      const cls = `chip ${m.speaker === u ? "on" : ""} ${spoken[u] && u !== m.speaker ? "spoken" : ""}`;
+      return isFac ? `<button class="${cls}" data-act="speaker" data-uid="${esc(u)}" aria-pressed="${m.speaker === u}">${label}</button>` : `<span class="${cls}">${label}</span>`;
+    };
+    const done = authors.filter((u) => spoken[u] && u !== m.speaker).length;
+    filterHtml = `<div class="panelrow"><b>${m.speaker ? `Reading now: ${esc(nameOf(m.speaker))}` : done ? "Nobody is reading" : "Who reads first?"}</b>
+      <div class="chips">${isFac ? `<button class="chip ${m.speaker ? "" : "on"}" data-act="speaker" aria-pressed="${!m.speaker}">Everyone</button>` : ""}${authors.map(chip).join("")}</div>
+      ${isFac ? `<button class="small" data-act="speaker" ${next ? `data-uid="${esc(next)}">Next: ${esc(nameOf(next))} ▶` : `>Done ✓`}</button>` : ""}
+      <span class="author">${done} of ${authors.length} have shared</span></div>`;
+  }
+
   // who is on the board: online people first, then those who have left
   const present = Object.keys(roster).sort((a, b) => Number(!!roster[b].online) - Number(!!roster[a].online) || byName(a, b));
   const online = present.filter((u) => roster[u].online).length;
@@ -739,7 +761,7 @@ function renderBoard() {
         : phase.key === "discuss" ? `<div class="discuss">${topicHtml()}${actionsHtml}</div>`
         : recap ? topicHtml() : `<div class="cols">${cols.map(colHtml).join("")}</div>`}
       ${phase.key === "discuss" ? "" : actionsHtml}
-      <p class="note">${isFac ? "You are the facilitator of this board. " : ""}Cards show their author's name from the Group phase on. Votes stay anonymous: during voting you see how many each person has used, not where. Boards are deleted automatically after ${RETENTION_DAYS} days.</p>
+      <p class="note">${isFac ? "You are the facilitator of this board. " : ""}Cards show their author's name from the Share phase on. Votes stay anonymous: during voting you see how many each person has used, not where. Boards are deleted automatically after ${RETENTION_DAYS} days.</p>
     </div>`;
 
   declutter();
@@ -853,6 +875,14 @@ $app.addEventListener("click", async (e) => {
       break;
     }
     case "cancel-edit": cancelEdit(); break;
+    case "speaker": {
+      // whoever was reading counts as done once the facilitator moves on
+      const prev = state.meta.speaker;
+      const change = { speaker: btn.dataset.uid || null };
+      if (prev && prev !== change.speaker) change[`spoken/${prev}`] = true;
+      await update(ref(db, `${base}/meta`), change);
+      break;
+    }
     case "filter":
       authorFilter = btn.dataset.uid || null;
       renderBoard();

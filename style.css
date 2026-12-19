@@ -279,3 +279,4 @@ button.result:hover { background: var(--hover); border-color: var(--border); }
 .discuss .topic .card { break-inside: avoid; }
 .discuss .actions-panel { margin-top: 0; position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
 @media (max-width: 900px) { .discuss { grid-template-columns: 1fr; } .discuss .actions-panel { position: static; max-height: none; } }
+.chips .chip.spoken { background: var(--accent-soft); border-color: var(--accent-soft); color: var(--accent-text); }
