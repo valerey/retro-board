@@ -271,3 +271,11 @@ button.result:hover { background: var(--hover); border-color: var(--border); }
 .bar { flex: 1; height: 10px; border-radius: 5px; background: var(--hover); overflow: hidden; }
 .bar span { display: block; height: 100%; background: var(--accent-active); border-radius: 5px; }
 @media (max-width: 640px) { .result { grid-template-columns: 24px 1fr; } .rvotes { grid-column: 2; } }
+
+/* Discuss: topic on the left, action items on the right (stacked on narrow screens) */
+.discuss { display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); gap: 16px; align-items: start; }
+.discuss .topic { max-width: none; margin: 0; }
+.discuss .topic .stack { columns: 260px; column-gap: 8px; }
+.discuss .topic .card { break-inside: avoid; }
+.discuss .actions-panel { margin-top: 0; position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
+@media (max-width: 900px) { .discuss { grid-template-columns: 1fr; } .discuss .actions-panel { position: static; max-height: none; } }

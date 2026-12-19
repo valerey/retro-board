@@ -734,8 +734,11 @@ function renderBoard() {
       <div class="hint">${esc(phase.help)}${phase.key === "vote" ? ` Votes left: <b>${Math.max(0, maxVotes - used)}</b> of ${maxVotes}` : ""}</div>
       ${timerHtml}
       ${progressHtml}${filterHtml}
-      ${phase.key === "mood" ? checkinHtml() : phase.key === "results" ? resultsHtml() : phase.key === "discuss" || recap ? topicHtml() : `<div class="cols">${cols.map(colHtml).join("")}</div>`}
-      ${actionsHtml}
+      ${phase.key === "mood" ? checkinHtml() : phase.key === "results" ? resultsHtml()
+        // discussion: the topic on the left, its action items on the right
+        : phase.key === "discuss" ? `<div class="discuss">${topicHtml()}${actionsHtml}</div>`
+        : recap ? topicHtml() : `<div class="cols">${cols.map(colHtml).join("")}</div>`}
+      ${phase.key === "discuss" ? "" : actionsHtml}
       <p class="note">${isFac ? "You are the facilitator of this board. " : ""}Cards show their author's name from the Group phase on. Votes stay anonymous: during voting you see how many each person has used, not where. Boards are deleted automatically after ${RETENTION_DAYS} days.</p>
     </div>`;
 
